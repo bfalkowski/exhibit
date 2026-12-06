@@ -42,7 +42,7 @@ function drafter(replies) {
 
 test('the page lists each open defect, newest fix first, with its evidence and empty fields when there is no drafter', async (t) => {
   const session = await createReviewSession({ cwd: folderWithHistory(t), now });
-  await session.prepared;
+  await session.ready();
   const { items, categories } = session.state();
   assert.deepEqual(items.map((item) => item.id), ['D-012', 'D-007', 'D-006']);
   assert.deepEqual(categories, []);
@@ -66,7 +66,7 @@ test('the page lists each open defect, newest fix first, with its evidence and e
 test('a save writes the same labels line as the terminal flow, at once', async (t) => {
   const cwd = folderWithHistory(t);
   const session = await createReviewSession({ cwd, now });
-  await session.prepared;
+  await session.ready();
   await session.answer('D-012', { action: 'save', ...ANSWER, rejected_prs: [11] });
   const lines = readLabels(cwd);
   assert.deepEqual(lines, [{
@@ -83,7 +83,7 @@ test('Back and a new answer replace the line the page wrote, so each defect has 
   const cwd = folderWithHistory(t);
   writeFileSync(labelsPath(cwd), '');
   const session = await createReviewSession({ cwd, now });
-  await session.prepared;
+  await session.ready();
   await session.answer('D-012', { action: 'save', ...ANSWER });
   await session.answer('D-007', { action: 'save', ...ANSWER, code: 'Tax rounded early' });
   await session.answer('D-012', { action: 'save', ...ANSWER, code: 'Stock check off by one' });
@@ -97,7 +97,7 @@ test('Back and a new answer replace the line the page wrote, so each defect has 
 test('skip and later write nothing, and the defect stays open for the next run', async (t) => {
   const cwd = folderWithHistory(t);
   const session = await createReviewSession({ cwd, now });
-  await session.prepared;
+  await session.ready();
   await session.answer('D-012', { action: 'skip' });
   await session.answer('D-007', { action: 'later' });
   assert.equal(existsSync(labelsPath(cwd)), false);
@@ -109,7 +109,7 @@ test('skip and later write nothing, and the defect stays open for the next run',
 test('shown counts the defects the page showed, as the terminal flow counts them', async (t) => {
   const cwd = folderWithHistory(t);
   const session = await createReviewSession({ cwd, now });
-  await session.prepared;
+  await session.ready();
   assert.equal(session.summary().run.shown, 0);
   session.seen('D-012');
   session.seen('D-012');
@@ -126,7 +126,7 @@ test('lines written before the page are kept, their defects are not shown, and t
   // No line break at the end: the page must not join its line to this one.
   writeFileSync(labelsPath(cwd), JSON.stringify(old));
   const session = await createReviewSession({ cwd, now });
-  await session.prepared;
+  await session.ready();
   assert.deepEqual(session.state().items.map((item) => item.id), ['D-012', 'D-007']);
   assert.deepEqual(session.state().categories, ['Arithmetic']);
   await session.answer('D-007', { action: 'save', ...ANSWER, category: 'Rounding' });
@@ -138,7 +138,7 @@ test('lines written before the page are kept, their defects are not shown, and t
 test('an answer that does not fit the schema writes nothing and says why', async (t) => {
   const cwd = folderWithHistory(t);
   const session = await createReviewSession({ cwd, now });
-  await session.prepared;
+  await session.ready();
   await assert.rejects(session.answer('D-012', { action: 'save', ...ANSWER, would_have_caught: '' }), (error) => error instanceof ToolError && /would_have_caught/.test(error.message));
   await assert.rejects(session.answer('D-012', { action: 'save', ...ANSWER, rejected_prs: [99] }), /PR 99 is not a link of D-012/);
   await assert.rejects(session.answer('D-999', { action: 'skip' }), /no open defect D-999/);
@@ -149,7 +149,7 @@ test('an answer that does not fit the schema writes nothing and says why', async
 test('a line break typed in the evidence becomes a space, and the answers are trimmed', async (t) => {
   const cwd = folderWithHistory(t);
   const session = await createReviewSession({ cwd, now });
-  await session.prepared;
+  await session.ready();
   await session.answer('D-012', { action: 'save', ...ANSWER, code: '  Count ignored quantity ', would_have_caught: 'A test with\n two of one item\n' });
   assert.equal(readLabels(cwd)[0].code, 'Count ignored quantity');
   assert.equal(readLabels(cwd)[0].would_have_caught, 'A test with two of one item');
@@ -158,7 +158,7 @@ test('a line break typed in the evidence becomes a space, and the answers are tr
 test('a line the page wrote that someone changed by hand is not overwritten', async (t) => {
   const cwd = folderWithHistory(t);
   const session = await createReviewSession({ cwd, now });
-  await session.prepared;
+  await session.ready();
   await session.answer('D-012', { action: 'save', ...ANSWER });
   writeFileSync(labelsPath(cwd), readFileSync(labelsPath(cwd), 'utf8').replace('Count ignored quantity', 'Changed by hand'));
   await assert.rejects(session.answer('D-012', { action: 'save', ...ANSWER, code: 'New' }), /changed outside this page/);
@@ -170,10 +170,12 @@ test('drafts: an unchanged draft is confirmed, a changed one is edited, a thrown
   const make = (code) => ({ code, category: 'Arithmetic', model: 'claude-test' });
   const { draft, seen } = drafter([make('A'), make('B'), make('C')]);
   const session = await createReviewSession({ cwd, draft, now });
-  await session.prepared;
+  await session.ready();
   assert.deepEqual(session.state().items.map((item) => item.draft?.code), ['A', 'B', 'C']);
   // Each draft sees the categories in the file, as the terminal flow sends them.
   assert.deepEqual(seen[0].categories, []);
+  // The page shows each draft before the person answers it, so none is drafted again.
+  for (const id of ['D-012', 'D-007', 'D-006']) session.seen(id);
   await session.answer('D-012', { action: 'save', ...ANSWER, code: 'A', category: 'Arithmetic' });
   await session.answer('D-007', { action: 'save', ...ANSWER, code: 'B, edited', category: 'Arithmetic' });
   await session.answer('D-006', { action: 'save', ...ANSWER, code: 'C', category: 'Arithmetic', draft: 'replaced' });
@@ -185,11 +187,127 @@ test('drafts: an unchanged draft is confirmed, a changed one is edited, a thrown
   assert.equal(drafts.file.shown, 3);
 });
 
+test('a category saved on the page reaches the next draft, and a draft the page showed is kept', async (t) => {
+  const cwd = folderWithHistory(t);
+  // Each draft names the categories it got, so the test sees which draft the page shows.
+  const seen = [];
+  let gate = Promise.resolve();
+  const draft = async (input) => {
+    seen.push({ id: input.id, categories: input.categories });
+    await gate;
+    return { code: `${input.id} with ${input.categories.length}`, category: input.categories[0] ?? 'First guess', model: 'claude-test' };
+  };
+  const session = await createReviewSession({ cwd, draft, now });
+  session.seen('D-012');
+  await session.ready();
+  // At the start Exhibit drafts the defect on screen and the next two, with the file's categories.
+  assert.deepEqual(seen, [{ id: 'D-012', categories: [] }, { id: 'D-007', categories: [] }, { id: 'D-006', categories: [] }]);
+  let release;
+  gate = new Promise((resolve) => { release = resolve; });
+  await session.answer('D-012', { action: 'save', ...ANSWER, code: 'D-012 with 0', category: 'Off by one' });
+  // The page shows D-007 next, so it must not show the old draft while Claude drafts it again.
+  assert.deepEqual(session.state().items.map((item) => item.ready), [true, false, false]);
+  release();
+  await session.ready();
+  assert.deepEqual(seen.slice(3), [{ id: 'D-007', categories: ['Off by one'] }, { id: 'D-006', categories: ['Off by one'] }]);
+  assert.equal(session.state().items[1].draft.category, 'Off by one');
+  // The page shows D-007's new draft. A later category does not change a draft the page showed.
+  session.seen('D-007');
+  await session.answer('D-007', { action: 'save', ...ANSWER, code: 'Mine', category: 'Cache key', draft: 'replaced' });
+  await session.ready();
+  assert.deepEqual(seen.slice(5), [{ id: 'D-006', categories: ['Off by one', 'Cache key'] }]);
+  session.seen('D-006');
+  await session.answer('D-012', { action: 'save', ...ANSWER, code: 'D-012 with 0', category: 'Race' });
+  await session.ready();
+  assert.equal(seen.length, 6);
+  await session.answer('D-006', { action: 'save', ...ANSWER, code: 'D-006 with 2', category: 'Off by one' });
+  assert.deepEqual(readLabels(cwd).map((line) => [line.id, line.labeled_by, line.claude_draft.code]),
+    [['D-012', 'claude_draft_edited', 'D-012 with 0'], ['D-007', 'person', 'D-007 with 1'], ['D-006', 'claude_draft_confirmed', 'D-006 with 2']]);
+});
+
+test('the page drafts only the defect on screen and the next two, and a draft that ends after a new category is asked again', async (t) => {
+  const lines = shopText().trimEnd().split('\n').map((line) => JSON.parse(line));
+  // Five defects: the shop's three and two copies with new fix PRs.
+  const extra = [lines.find((line) => line.number === 12), lines.find((line) => line.number === 7)].map((line, i) => ({ ...line, number: 20 + i, url: line.url.replace(/\d+$/, String(20 + i)) }));
+  const many = folderWithHistory(t, [...lines, ...extra].map((line) => JSON.stringify(line) + '\n').join(''));
+  let release;
+  let gate = Promise.resolve();
+  const seen = [];
+  const draft = async (input) => {
+    seen.push({ id: input.id, categories: input.categories });
+    await gate;
+    return { code: 'A', category: 'Arithmetic', model: 'claude-test' };
+  };
+  const session = await createReviewSession({ cwd: many, draft, now });
+  const ids = session.state().items.map((item) => item.id);
+  assert.equal(ids.length, 5);
+  await session.ready();
+  assert.deepEqual(seen.map((ask) => ask.id), ids.slice(0, 3));
+  // Claude is slow on the fourth defect, and the person saves a new category while it drafts.
+  gate = new Promise((resolve) => { release = resolve; });
+  session.seen(ids[1]);
+  assert.deepEqual(seen.map((ask) => ask.id), ids.slice(0, 4));
+  await session.answer(ids[0], { action: 'save', ...ANSWER, category: 'New one' });
+  release();
+  await session.ready();
+  // The fourth draft was asked again with the new category. The third was untouched, so it was asked again too.
+  assert.deepEqual(seen.slice(4).map((ask) => [ask.id, ask.categories]), [[ids[2], ['New one']], [ids[3], ['New one']]]);
+  assert.equal(session.state().items[4].ready, false);
+});
+
+test('a draft that comes while the page waits on its defect counts as shown, so a later category keeps it', async (t) => {
+  const cwd = folderWithHistory(t);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const seen = [];
+  const draft = async (input) => {
+    seen.push(input.id);
+    if (input.id === 'D-007') await gate;
+    return { code: 'A', category: 'Arithmetic', model: 'claude-test' };
+  };
+  const session = await createReviewSession({ cwd, draft, now });
+  session.seen('D-012');
+  // The person moves to D-007 before its draft is ready, and the page waits for it.
+  session.seen('D-007');
+  release();
+  await session.ready();
+  await session.answer('D-012', { action: 'save', ...ANSWER, category: 'New one' });
+  await session.ready();
+  // D-006 was never on screen, so it is drafted again. D-007's draft was on screen, so it stays.
+  assert.deepEqual(seen, ['D-012', 'D-007', 'D-006', 'D-006']);
+});
+
+test('a save of a draft that Claude made again is refused, so claude_draft is the draft the page showed', async (t) => {
+  const cwd = folderWithHistory(t);
+  const draft = async (input) => ({ code: `with ${input.categories.length}`, category: 'Arithmetic', model: 'claude-test' });
+  const session = await createReviewSession({ cwd, draft, now });
+  session.seen('D-012');
+  await session.ready();
+  // The page holds D-007's first draft, but its seen has not come yet when D-012 is saved.
+  const old = session.state().items[1].draft;
+  await session.answer('D-012', { action: 'save', ...ANSWER, category: 'New one' });
+  await session.ready();
+  await assert.rejects(session.answer('D-007', { action: 'save', ...ANSWER, code: 'with 0', shown_draft: old }), /drafted D-007 again/);
+  const now007 = session.state().items[1].draft;
+  await session.answer('D-007', { action: 'save', ...ANSWER, code: 'with 1', shown_draft: now007 });
+  assert.deepEqual(readLabels(cwd).map((line) => [line.id, line.claude_draft.code, line.labeled_by]), [['D-012', 'with 0', 'claude_draft_edited'], ['D-007', 'with 1', 'claude_draft_confirmed']]);
+});
+
+test('a bug while preparing a defect rejects failed and ready, so exhibit label stops', async (t) => {
+  const cwd = folderWithHistory(t);
+  const draft = async () => {
+    throw new TypeError('a bug in the drafter');
+  };
+  const session = await createReviewSession({ cwd, draft, now });
+  await assert.rejects(session.failed, /a bug in the drafter/);
+  await assert.rejects(session.ready(), /a bug in the drafter/);
+});
+
 test('a draft that fails leaves that defect to label by hand, and a stopping failure stops the later drafts', async (t) => {
   const cwd = folderWithHistory(t);
   const { draft, seen } = drafter([new DraftError('the Anthropic API answered 401: no', { stopsDrafting: 'Check ANTHROPIC_API_KEY.' })]);
   const session = await createReviewSession({ cwd, draft, now });
-  await session.prepared;
+  await session.ready();
   const items = session.state().items;
   assert.equal(seen.length, 1);
   assert.equal(items[0].draft, null);
@@ -210,7 +328,7 @@ test('a save waits for the defect\'s draft, so the line keeps the draft the page
   assert.equal(session.state().items[0].ready, false);
   await assert.rejects(session.answer('D-012', { action: 'save', ...ANSWER }), /still being prepared/);
   release();
-  await session.prepared;
+  await session.ready();
   await session.answer('D-012', { action: 'save', ...ANSWER, code: 'A' });
   assert.equal(readLabels(cwd)[0].labeled_by, 'claude_draft_confirmed');
 });
@@ -221,7 +339,7 @@ test('the review proposal comes from a follow-up sentence in the fix PR, and an 
   fix.body = 'Follow-ups from the review of PR 11.';
   const cwd = folderWithHistory(t, lines.map((line) => JSON.stringify(line) + '\n').join(''));
   const session = await createReviewSession({ cwd, now });
-  await session.prepared;
+  await session.ready();
   assert.equal(session.state().items[0].review.known_at_review, true);
   const rest = { ...ANSWER };
   delete rest.known_at_review;

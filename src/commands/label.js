@@ -103,8 +103,7 @@ async function reviewInBrowser({ cwd, draft, issues, now, screen, open, signals 
         `Each answer is saved to ${LABELS} at once. Press Finish on the page, or Ctrl+C here, when you are done.\n`);
       if (open !== null) open(server.url, (problem) => screen.write(`exhibit: warning: could not open a browser (${problem}). Open the address above by hand.\n`));
       // A bug while preparing a defect fails the run, so it is not lost behind the page.
-      const failed = session.prepared.then(() => new Promise(() => {}));
-      await Promise.race([server.finished, interrupted, failed]);
+      await Promise.race([server.finished, interrupted, session.failed]);
     } finally {
       signals.off('SIGINT', stop);
       await server.close();
