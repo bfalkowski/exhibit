@@ -246,9 +246,8 @@ test('mutmut\'s exit codes count as Exhibit counts Stryker\'s statuses: timeouts
   assert.equal(mutmutStatus(33), 'NoCoverage');
   for (const code of [24, -24, 36, 152]) assert.equal(mutmutStatus(code), 'Timeout');
   // mutmut calls 255 a timeout too, but in mutmut 3.8.1 only a crash in its test runner gives it:
-  // the child exits with -1. It counts as survived, listed apart, never as killed.
+  // the child calls os._exit(-1). It counts as survived, listed apart, never as killed.
   assert.equal(mutmutStatus(255), 'TestRunnerCrash');
-  assert.equal(mutmutStatus(-1), 'TestRunnerCrash');
   assert.equal(mutmutStatus(-11), 'RuntimeError');
   assert.equal(mutmutStatus(37), 'CompileError');
   assert.equal(mutmutStatus(34), 'Ignored');

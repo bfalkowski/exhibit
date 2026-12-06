@@ -29,16 +29,15 @@ const PROJECT_FILES = ['pyproject.toml', 'setup.cfg', 'setup.py'];
 //
 // mutmut calls exit code 255 a timeout too, but no timeout gives it. Both of mutmut's limits send
 // SIGXCPU (-24), and the hard CPU limit sends SIGKILL (-9). A child exits 255 when mutmut's test
-// runner raised: mutmut/workers/isolation.py then sets the exit code to -1 and calls os._exit(-1).
-// So Exhibit counts it as a test runner crash: a survivor that summary.md lists apart, so that a
-// crash never raises the catch rate. Exhibit reads -1 the same way, in case a .meta file has it.
-const TEST_RUNNER_CRASH = 'TestRunnerCrash';
+// runner raised an error: mutmut/workers/isolation.py then sets the exit code to -1 and calls
+// os._exit(-1). So Exhibit counts 255 as a test runner crash: a survivor that summary.md lists
+// apart, so that a crash never raises the catch rate.
 const STATUS_BY_EXIT_CODE = new Map([
   [1, 'Killed'], [3, 'Killed'],
   [0, 'Survived'],
   [5, 'NoCoverage'], [33, 'NoCoverage'],
   [24, 'Timeout'], [-24, 'Timeout'], [36, 'Timeout'], [152, 'Timeout'],
-  [255, TEST_RUNNER_CRASH], [-1, TEST_RUNNER_CRASH],
+  [255, 'TestRunnerCrash'],
   [-9, 'RuntimeError'], [-11, 'RuntimeError'],
   [37, 'CompileError'],
   [34, 'Ignored']

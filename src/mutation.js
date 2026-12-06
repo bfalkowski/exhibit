@@ -455,7 +455,7 @@ function counts(mutants) {
   for (const mutant of mutants) {
     // Stryker is pinned, so a status it did not have when Exhibit was written means an upgrade
     // that Exhibit does not understand yet. Fail loudly rather than count the mutant wrong.
-    if (!Object.hasOwn(COUNTED, mutant.status)) throw new ToolError(`Stryker gave a mutant the status "${mutant.status}", which Exhibit does not know. Report this as an Exhibit issue.`);
+    if (!Object.hasOwn(COUNTED, mutant.status)) throw new ToolError(`Stryker or mutmut gave a mutant the status "${mutant.status}", which Exhibit does not know. Report this as an Exhibit issue.`);
     tally[COUNTED[mutant.status]] += 1;
   }
   const n = tally.killed + tally.timeout + tally.survived + tally.no_coverage;
@@ -468,7 +468,8 @@ function fixedRate(value) {
   return value.toFixed(2);
 }
 
-// The statuses of the mutants that a mark can drop: those that count as survived.
+// The statuses of the mutants that a mark can drop: those that count as survived, but not a test
+// runner crash. A crash says nothing about the mutant, so a mark must not hide it.
 const MARKABLE = new Set(['Survived', 'NoCoverage']);
 
 // The key of a mutant, or of a mark, that stays the same across runs on the same code (spec 9.5):
