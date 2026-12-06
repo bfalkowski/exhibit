@@ -18,26 +18,28 @@ const WHAT_LENGTH = 300;
 const AHEAD = 2;
 
 /**
- * Starts a review of the open escaped defects in `cwd`. It reads the files at once, and throws a
- * ToolError as labelDefects does when one is missing or does not fit its schema. Then it prepares
- * defects in the background, one at a time: Claude's draft when `draft` is given, and the proposal
- * for known_at_review. It prepares only the defect on screen and the next AHEAD defects, so each
- * draft gets the categories known when it is asked, also the ones saved on the page in this run
- * (spec 8.4, 9.11). When a new category comes after a draft that the page has not shown yet, it
- * asks Claude again. `draft`, `issues` and `now` are as in labelDefects.
+ * Starts a review of the open escaped defects in `cwd`. It reads the files at once. When one is
+ * missing or does not fit its schema, it throws a ToolError, as labelDefects does. Then it prepares
+ * defects in the background, one at a time. To prepare a defect is to get Claude's draft, when
+ * `draft` is given, and the proposal for known_at_review. It prepares only the defect on screen and
+ * the next AHEAD defects. So each draft gets the categories known when it is asked, also the ones
+ * saved on the page in this run (spec 8.4, 9.11). A new category can come after a draft that the
+ * page has not shown yet. Then it asks Claude again. `draft`, `issues` and `now` are as in
+ * labelDefects.
  *
  * Returns { cwd, failed, ready, state, answer, seen, summary, idle }:
  * - `failed` rejects on a bug while preparing a defect. It never resolves.
  * - `ready()` resolves when the worker is idle: every defect needed now is prepared.
  * - `state()` is what the page shows: the items, the categories used so far, and the summary.
  * - `answer(id, body)` acts on one defect. `body.action` is `save`, `skip` (not a bug, or skip it)
- *   or `later`. A save also has code, category, would_have_caught, rejected_prs, known_at_review,
- *   draft: 'replaced' when the person threw Claude's draft away, and shown_draft, the draft the
- *   page showed. A save of a draft that is not the current one is refused. A save adds a line to the
- *   labels file, or replaces the line this page wrote for that defect before. A skip or a later
- *   takes that line out again. It throws a ToolError for an answer it cannot write.
- * - `seen(id)` records that the page shows defect `id` now, for `shown` in the summary and for
- *   which defects to prepare.
+ *   or `later`. A save also has code, category, would_have_caught, rejected_prs and
+ *   known_at_review. It has draft: 'replaced' when the person threw Claude's draft away. It has
+ *   shown_draft, the draft that the page showed. A save of a draft that is not the current one is
+ *   refused. A save adds a line to the labels file. Or it replaces the line that this page wrote
+ *   for that defect before. A skip or a later takes that line out again. It throws a ToolError
+ *   for an answer it cannot write.
+ * - `seen(id)` records that the page shows defect `id` now. The summary counts it as shown, and
+ *   the worker prepares it and the next defects.
  * - `summary()` is { run, drafts, draftsText, categories } (see below).
  * - `idle()` resolves when every answer given so far is written.
  */
@@ -149,7 +151,7 @@ export async function createReviewSession({ cwd, draft, issues, now = () => new 
       }
       if (item.prepared === null) throw new ToolError(`${id} is still being prepared, so it cannot be saved yet. Wait for Claude's draft, then save it.`);
       // The line keeps the draft that the page showed, so a save of an older draft is refused.
-      if (body.shown_draft !== undefined && !sameDraft(body.shown_draft, item.prepared.drafted)) throw new ToolError(`Claude drafted ${id} again with the new categories, so the page shows the new draft now. Check it, then save again.`);
+      if (body.shown_draft !== undefined && !sameDraft(body.shown_draft, item.prepared.drafted)) throw new ToolError(`Claude drafted ${id} again with the new categories. Check the new draft, then save again.`);
       const reply = cleanReply(body);
       const line = labelLine(item.defect, reply, { drafted: item.prepared.drafted, review: item.prepared.review, now });
       const problems = checkLabelLine(line);

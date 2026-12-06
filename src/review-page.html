@@ -170,14 +170,17 @@ async function load() {
 }
 
 // The form for one defect: what the person typed, or else the saved answer, or else the draft.
-// While Claude drafts, the page shows only the links, so the person can answer them. When the
-// draft comes, the label fields start from it, and the links keep what the person chose.
+// While Claude drafts, the page shows only the links. The person can answer them. When the draft
+// comes, the code and the category start from it. The links keep what the person chose. Known at
+// review starts from Exhibit's proposal, unless the page showed the label fields before.
+// `ready`: the form holds the current draft. `filled`: the page showed the label fields once.
 function formFor(entry) {
   const made = forms.get(entry.id);
   if (made && !entry.ready) made.ready = false;
   if (made && (made.ready || !entry.ready)) return made;
   if (made) {
-    Object.assign(made, { code: entry.draft ? entry.draft.code : '', category: entry.draft ? entry.draft.category : '', known: entry.review ? entry.review.known_at_review : null, ready: true });
+    const known = made.filled ? made.known : entry.review ? entry.review.known_at_review : null;
+    Object.assign(made, { code: entry.draft ? entry.draft.code : '', category: entry.draft ? entry.draft.category : '', known, ready: true, filled: true });
     return made;
   }
   const answer = entry.answer;
@@ -186,7 +189,7 @@ function formFor(entry) {
   const decided = {};
   if (answer) for (const link of entry.links) decided[link.pr] = answer.rejected_prs.includes(link.pr) ? 'r' : 'k';
   const known = answer && answer.known_at_review !== undefined ? answer.known_at_review : entry.review ? entry.review.known_at_review : null;
-  const form = { code: source.code || '', category: source.category || '', caught: answer ? answer.would_have_caught : '', links: decided, known, replaced: Boolean(answer && answer.draft === 'replaced'), ready: entry.ready };
+  const form = { code: source.code || '', category: source.category || '', caught: answer ? answer.would_have_caught : '', links: decided, known, replaced: Boolean(answer && answer.draft === 'replaced'), ready: entry.ready, filled: entry.ready };
   forms.set(entry.id, form);
   return form;
 }
@@ -417,22 +420,23 @@ async function act(action) {
   try {
     state = await post('answer', body);
   } catch (error) {
-    if (action === 'save') await reloadDraft(entry);
-    return showError(error.message);
+    const replaced = action === 'save' && await reloadDraft(entry);
+    return showError(replaced ? `${error.message} The code and the category now show the new draft, in place of what you typed. Your evidence, links and known at review stay.` : error.message);
   }
   forms.delete(entry.id);
   advance();
 }
 
-// After a refused save: when Claude drafted the defect again, the label fields start from the new
-// draft. The evidence and the links keep what the person gave.
+// After a refused save: when Claude drafted the defect again, the code and the category start
+// from the new draft. The evidence, the links and known at review keep what the person gave.
+// Returns true when it put in the new draft.
 async function reloadDraft(entry) {
   await load();
   const now = item();
-  if (now && now.id === entry.id && JSON.stringify(now.draft) !== JSON.stringify(entry.draft)) {
-    formFor(now).ready = false;
-    render();
-  }
+  if (!now || now.id !== entry.id || JSON.stringify(now.draft) === JSON.stringify(entry.draft)) return false;
+  formFor(now).ready = false;
+  render();
+  return true;
 }
 
 async function finish() {
