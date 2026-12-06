@@ -36,7 +36,10 @@ export class TestRunError extends Error {
 // the tests whose JUnit test case gave a file, so their names start with it. Node 22 and later
 // give one. Node 20 gives none, and then a name such as `test > a` starts with the classname.
 export class TestResults extends Map {
-  withFile = new Set();
+  constructor(entries = [], withFile = []) {
+    super(entries);
+    this.withFile = new Set(withFile);
+  }
 }
 
 // The run on the base with the PR's test files gave no results because the command failed:
@@ -297,8 +300,7 @@ function settle(first, second) {
   const one = hungFirst ? first.tests : first;
   const two = hungSecond ? second.tests : second;
   const names = hungFirst || hungSecond ? new Set([...one.keys(), ...two.keys()]) : one.keys();
-  const tests = new TestResults();
-  tests.withFile = new Set([...one.withFile, ...two.withFile]);
+  const tests = new TestResults([], [...one.withFile, ...two.withFile]);
   for (const name of names) {
     const status = one.get(name);
     const again = two.get(name);

@@ -19,11 +19,7 @@ const NAME = (file, name) => new RegExp(`^(${file.replace(/[.]/g, '\\.')} > )?te
 
 // Test results made by hand, as one run gives them. `withFile` names the tests whose JUnit test
 // case gave a file: by default all of them, as from Node 22 on. Node 20 gives none.
-const results = (entries, withFile = entries.map(([name]) => name)) => {
-  const tests = new TestResults(entries);
-  for (const name of withFile) tests.withFile.add(name);
-  return tests;
-};
+const results = (entries, withFile = entries.map(([name]) => name)) => new TestResults(entries, withFile);
 
 const NODE_TESTS = `"${process.execPath}" --test --test-reporter=junit --test-reporter-destination=.exhibit/junit.xml test/*.test.js`;
 // A step that runs before the tests and stops the command when a test imports a file that is not
