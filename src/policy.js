@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, posix } from 'node:path';
 import { parse } from 'yaml';
-import { DEFAULT_FIX_SIGNALS, NOT_FIX_TYPE, REVERT_SIGNAL } from './fix-signals.js';
+import { DEFAULT_FIX_SIGNALS, NOT_PR_TYPE, REVERT_SIGNAL } from './fix-signals.js';
 import { schemaProblems } from './json-schema.js';
 import { ToolError } from './tool-error.js';
 
@@ -10,11 +10,11 @@ import { ToolError } from './tool-error.js';
 export const DEFAULT_POLICY = 'evidence.yml';
 const schema = JSON.parse(readFileSync(new URL('../schema/evidence.schema.json', import.meta.url), 'utf8'));
 const ITEM_TYPES = ['tests-before-after', 'failing-before', 'mutation', 'condition-pairs', 'probe'];
-const SIGNAL_TYPES = ['label', 'title', 'title_after_key', 'title_after_tag', 'branch', 'pr', NOT_FIX_TYPE, 'tracker'];
+const SIGNAL_TYPES = ['label', 'title', 'title_after_key', 'title_after_tag', 'branch', 'pr', NOT_PR_TYPE, 'tracker'];
 // The signal types whose value is a PR number.
-const NUMBER_TYPES = ['pr', NOT_FIX_TYPE];
+const NUMBER_TYPES = ['pr', NOT_PR_TYPE];
 // The type that names the same PR the other way: pr:91 says fix, not_pr:91 says no fix.
-const OPPOSITE = { pr: NOT_FIX_TYPE, [NOT_FIX_TYPE]: 'pr' };
+const OPPOSITE = { pr: NOT_PR_TYPE, [NOT_PR_TYPE]: 'pr' };
 // The trackers a tracker: signal can name (spec 9.1).
 const TRACKERS = ['jira'];
 // A PR number: digits with no leading zero, so pr:96 is the only way to write PR 96.
@@ -142,8 +142,8 @@ function checkSignals(signals, file) {
     if (type === 'tracker' && !TRACKERS.includes(value)) throw new ToolError(`${at} is "${signal}". A tracker: signal names a tracker Exhibit knows: ${TRACKERS.map((name) => `tracker:${name}`).join(', ')}.`);
   });
   // A not_pr: signal only takes a fix away, so a list of them alone marks no PR as a fix.
-  if (signals.every((signal) => signal.startsWith(`${NOT_FIX_TYPE}:`))) {
-    throw new ToolError(`${where} has only ${NOT_FIX_TYPE}: signals, so no PR can be a fix. Add a signal that marks a fix, such as label:bug. A list replaces the defaults [${DEFAULT_FIX_SIGNALS.join(', ')}].`);
+  if (signals.every((signal) => signal.startsWith(`${NOT_PR_TYPE}:`))) {
+    throw new ToolError(`${where} has only ${NOT_PR_TYPE}: signals, so no PR can be a fix. Add a signal that marks a fix, such as label:bug. A list replaces the defaults [${DEFAULT_FIX_SIGNALS.join(', ')}].`);
   }
 }
 
