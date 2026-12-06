@@ -196,8 +196,12 @@ test('mutants marked as equivalent in the base policy drop out of a later run, a
   // A person marks every survivor in the policy on main. The next change puts a comment line
   // above the code, so each mutant is one line lower than when it was marked.
   const marks = survivors.map(({ file, line_text: lineText, mutator, original, replacement }) => ({ file, line_text: lineText, mutator, original, replacement, reason: 'A person judged it.' }));
+  // Three old marks too: one for the line before the change, which no mutant has now, one for a
+  // line that the change did not touch, and one for a file that the change did not touch.
+  const stale = { file: 'src/inside.js', line_text: 'return path.startsWith(root);', mutator: 'MethodExpression', original: 'path.startsWith(root)', replacement: 'path.endsWith(root)', reason: 'An old mark.' };
+  const oldMarks = [stale, { ...stale, line_text: 'export function inside(root, path) {' }, { ...stale, file: 'src/twice.js' }];
   const later = buildRepo(t, {
-    policyText: `${policy()}${stringifyYaml({ equivalent_mutants: marks })}`,
+    policyText: `${policy()}${stringifyYaml({ equivalent_mutants: [...marks, ...oldMarks] })}`,
     heads: { moved: { 'src/inside.js': `// Says if a path is in a folder.\n${NEW_CODE}`, 'test/inside.test.js': WEAK_TEST } }
   });
   const moved = exhibitCheck(later, 'moved');
@@ -210,6 +214,8 @@ test('mutants marked as equivalent in the base policy drop out of a later run, a
   assert.equal(details.equivalent, survivors.length);
   assert.deepEqual(details.equivalent_mutants.map(({ line, mutator, replacement }) => ({ line, mutator, replacement })), survivors.map(({ line, mutator, replacement }) => ({ line: line + 1, mutator, replacement })));
   assert.match(read(later.repo, 'summary.md'), /Marked as equivalent, so they do not count:\n {4}- src\/inside\.js:3 /);
+  assert.deepEqual(details.unmatched_marks, [stale]);
+  assert.match(read(later.repo, 'summary.md'), /matched no mutant on the changed lines, so fix or remove them:\n {4}- src\/inside\.js `return path\.startsWith\(root\);` MethodExpression/);
 
   // A PR that marks its own survivors: the marks are only on the head, so they are not used, and
   // the change to the policy needs a person.
@@ -481,6 +487,40 @@ test('summary.md lists the marked mutants apart, with the reason', () => {
   assert.match(words, /1 mutant marked as equivalent in the policy does not count\./);
   assert.match(words, / {2}- Marked as equivalent, so they do not count:\n {4}- src\/a\.js:7 EqualityOperator: `a > 0` became `a >= 0`\. Why: a is never 0 here\./);
   assert.doesNotMatch(describeMutation(judge(ran(mutants('Killed', 3), true), 0.7).details), /equivalent/);
+});
+
+// A complete run that mutated lines of src/a.js, where "return 0;" is on a line the change did not touch.
+const ranOnA = (list, complete) => ({ ...ran(list, complete), mutated: [{ path: 'src/a.js', lines: [[7, 12]] }], unchangedLines: new Map([['src/a.js', new Set(['return 0;'])]]) });
+const STALE = { ...MARK, line_text: 'if (a > 1) return a;', reason: 'The line changed since.' };
+
+test('after a complete run, details list the marks for a mutated file that matched no mutant', () => {
+  const marks = [
+    MARK,
+    STALE,
+    // Another file: the run did not mutate it, so it cannot tell.
+    { ...STALE, file: 'src/z.js' },
+    // A line the change did not touch: no mutant was made there, so it cannot tell.
+    { ...STALE, line_text: 'return 0;' },
+    // A typo in the mutator, on a changed line.
+    { ...MARK, mutator: 'EqualityOperatr' },
+    // It matches a killed mutant, so it matches a mutant.
+    { ...MARK, line_text: 'if (a) return a;' }
+  ];
+  const result = judge(ranOnA([onLine('Survived', 7), onLine('Killed', 9, 'if (a) return a;')], true), 0.7, marks);
+  assert.deepEqual(result.details.unmatched_marks, [STALE, { ...MARK, mutator: 'EqualityOperatr' }]);
+  assert.equal(result.details.equivalent, 1);
+  assert.deepEqual(judge(ranOnA([onLine('Survived', 7)], true), 0.7, [MARK]).details.unmatched_marks, []);
+});
+
+test('a partial run or a run that stopped does not list marks that matched no mutant', () => {
+  assert.equal(judge(ranOnA([onLine('Survived', 7)], false), 0.7, [MARK, STALE]).details.unmatched_marks, undefined);
+  assert.equal(judge({ fixed: { status: 'met', details: { reason: 'nothing' } } }, 0.7, [STALE]).details.unmatched_marks, undefined);
+});
+
+test('summary.md lists the marks that matched no mutant, so a person can fix or remove them', () => {
+  const words = describeMutation(judge(ranOnA([...mutants('Killed', 3), onLine('Survived', 7)], true), 0.7, [MARK, STALE]).details);
+  assert.match(words, / {2}- Marks in the policy that matched no mutant on the changed lines, so fix or remove them:\n {4}- src\/a\.js `if \(a > 1\) return a;` EqualityOperator: `a > 0` to `a >= 0`\. Why: The line changed since\./);
+  assert.doesNotMatch(describeMutation(judge(ranOnA([onLine('Survived', 7)], true), 0.7, [MARK]).details), /matched no mutant/);
 });
 
 // A repo for the collector with a stand-in for Stryker. Gives the context buildExhibit makes.

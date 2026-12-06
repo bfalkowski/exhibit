@@ -188,6 +188,7 @@ async function mutationRun({ cwd, base, head, settings, env }, { runStryker, run
     const twins = forStryker.length === 0 ? [] : await runTwins({ root, files: forStryker, testFiles, env, budgetMs: budgetSeconds * 1000, logDir: join(outDir, 'twins') });
     return Object.assign({ budgetSeconds, mutated }, ...parts, {
       twins,
+      unchangedLines: await unchangedLineTexts(root, mutated),
       mutants: parts.flatMap((part) => part.mutants),
       complete: parts.every((part) => part.complete)
     });
@@ -391,7 +392,7 @@ function fixed(status, details, howToFix) {
 // `marks` are the mutants that a person marked as equivalent in the policy (spec 9.5). A mutant
 // that survived, or that no test reached, and that has the key of a mark, does not count: it is
 // listed apart in equivalent_mutants, with the mark's reason. A killed mutant counts as killed,
-// mark or not.
+// mark or not. After a complete run, unmatched_marks lists the marks that matched no mutant.
 //
 // After a complete run, the catch rate is the rate of every mutant on the changed lines, so it is
 // met when the catch rate reaches min. After a partial run, the mutants are a sample, so it is met
@@ -423,7 +424,8 @@ export function judge(runResult, min, marks = []) {
     survivors: listed(mutants, 'Survived'),
     no_coverage_mutants: listed(mutants, 'NoCoverage'),
     timeout_mutants: listed(mutants, 'Timeout'),
-    equivalent_mutants: equivalent
+    equivalent_mutants: equivalent,
+    ...(complete ? { unmatched_marks: unmatchedMarks(runResult, marks) } : {})
   };
   const { n, killed, timeout } = tally;
   const partial = complete ? '' : ` The budget of ${budgetSeconds} seconds ran out after ${n} mutants, so they are a sample.`;
@@ -461,6 +463,28 @@ function counts(mutants) {
 
 function fixedRate(value) {
   return value.toFixed(2);
+}
+
+// The marks that matched no mutant of a complete run, so a person can fix or remove them (spec
+// 9.5). A mark can only miss where the run made mutants: in a mutated file, on a changed line. So
+// a mark is listed when its file is mutated, no mutant has its key, and its line_text is on no line
+// that the change left as it was. That takes in a mark whose line changed, or that has a typo, and
+// leaves out a mark for a line that this change did not touch.
+function unmatchedMarks({ mutants, mutated, unchangedLines }, marks) {
+  const keys = new Set(mutants.map(mutantKey));
+  const files = new Set(mutated.map((file) => file.path));
+  return marks.filter((mark) => files.has(mark.file) && !keys.has(mutantKey(mark)) && !unchangedLines?.get(mark.file)?.has(mark.line_text));
+}
+
+// The text of each line of the mutated files that the change did not touch, as a mutant's line_text
+// gives it, read from the head worktree: a Map from the path to a Set of texts.
+async function unchangedLineTexts(root, mutated) {
+  const texts = new Map();
+  for (const { path, lines: ranges } of mutated) {
+    const lines = await readFile(join(root, path), 'utf8').then((text) => text.split('\n'), () => []);
+    texts.set(path, new Set(lines.filter((_, i) => !ranges.some(([first, last]) => i + 1 >= first && i + 1 <= last)).map(oneLine)));
+  }
+  return texts;
 }
 
 // The statuses of the mutants that a mark can drop: those that count as survived.
@@ -837,6 +861,13 @@ function describeCounts(details) {
   show('Survived, because no test ran the line', details.no_coverage_mutants);
   show('Killed by a timeout, so check that the mutant really makes the tests hang', details.timeout_mutants);
   show('Marked as equivalent, so they do not count', details.equivalent_mutants);
+  if (details.unmatched_marks?.length > 0) {
+    lines.push('  - Marks in the policy that matched no mutant on the changed lines, so fix or remove them:');
+    for (const mark of details.unmatched_marks.slice(0, LISTED)) {
+      lines.push(`    - ${mark.file} \`${mark.line_text}\` ${mark.mutator}: \`${mark.original}\` to \`${mark.replacement}\`. Why: ${mark.reason.replace(/\s+/g, ' ').trim()}`);
+    }
+    if (details.unmatched_marks.length > LISTED) lines.push(`    - and ${details.unmatched_marks.length - LISTED} more, listed in evidence.json.`);
+  }
   return lines.join('\n');
 }
 

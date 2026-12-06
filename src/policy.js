@@ -54,6 +54,7 @@ export function parsePolicy(text, path = DEFAULT_POLICY) {
   if (problems.length > 0) throw new ToolError(problems.map((problem) => describe(problem, path)).join('\n'));
   checkJira(policy.settings ?? {}, path);
   checkProjectFolders(policy.settings ?? {}, path);
+  checkMarks(policy.equivalent_mutants ?? [], path);
   return withDefaults(policy);
 }
 
@@ -133,6 +134,18 @@ function checkSignals(signals, file) {
     const first = signals.indexOf(signal);
     if (type === 'pr' && first < i) throw new ToolError(`${at} is "${signal}", the same as settings.fix_signals[${first}]. Name each PR once.`);
     if (type === 'tracker' && !TRACKERS.includes(value)) throw new ToolError(`${at} is "${signal}". A tracker: signal names a tracker Exhibit knows: ${TRACKERS.map((name) => `tracker:${name}`).join(', ')}.`);
+  });
+}
+
+// Two marks of equivalent mutants with the same key (spec 9.5) would be silent: judge keeps the
+// last mark's reason, and a reviewer may read the other one. So refuse the second, and name both
+// places, as checkSignals does for a repeated pr: signal.
+function checkMarks(marks, file) {
+  const seen = new Map();
+  marks.forEach((mark, i) => {
+    const key = JSON.stringify([mark.file, mark.line_text, mark.mutator, mark.original, mark.replacement]);
+    if (seen.has(key)) throw new ToolError(`${file} equivalent_mutants[${i}] has the same file, line_text, mutator, original and replacement as equivalent_mutants[${seen.get(key)}]. Keep one mark for each mutant.`);
+    seen.set(key, i);
   });
 }
 
