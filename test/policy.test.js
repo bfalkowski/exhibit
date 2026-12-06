@@ -185,6 +185,24 @@ test('readPolicy refuses a pr: signal that is in the list twice, and names both 
   await assert.rejects(readPolicy(cwd), (error) => error instanceof ToolError && /evidence\.yml settings\.fix_signals\[2\] is "pr:96", the same as settings\.fix_signals\[0\]\. Name each PR once\./.test(error.message));
 });
 
+test('readPolicy accepts not_pr: with a PR number, and refuses a bad value, a repeat or a PR that is also pr:', async (t) => {
+  const cwd = folderWith(t, 'settings:\n  fix_signals: [label:bug, title_after_key:fix, not_pr:91, not_pr:159, pr:96]\n');
+  assert.deepEqual(await readFixSignals(cwd), ['label:bug', 'title_after_key:fix', 'not_pr:91', 'not_pr:159', 'pr:96']);
+  const cases = [
+    ['settings:\n  fix_signals: [label:bug, not_pr:abc]\n', /fix_signals\[1\] is "not_pr:abc"\. A not_pr: signal needs a PR number of 1 or more, with no leading zero, as in not_pr:91\./],
+    ['settings:\n  fix_signals: ["not_pr:091"]\n', /"not_pr:091"\. A not_pr: signal needs a PR number/],
+    ['settings:\n  fix_signals: ["not_pr:"]\n', /fix_signals\[0\] is "not_pr:", which needs a value after the colon\./],
+    ['settings:\n  fix_signals: [not_pr:91, label:bug, not_pr:91]\n', /fix_signals\[2\] is "not_pr:91", the same as settings\.fix_signals\[0\]\. Name each PR once\./],
+    ['settings:\n  fix_signals: [pr:91, not_pr:91]\n', /fix_signals\[1\] is "not_pr:91", but settings\.fix_signals\[0\] is "pr:91"\. A PR cannot be both a fix and no fix: remove one\./],
+    ['settings:\n  fix_signals: [not_pr:91, pr:91]\n', /fix_signals\[1\] is "pr:91", but settings\.fix_signals\[0\] is "not_pr:91"\. A PR cannot be both a fix and no fix: remove one\./],
+    // With only not_pr: signals, no PR can be a fix. A custom list replaces the defaults.
+    ['settings:\n  fix_signals: [not_pr:91, not_pr:159]\n', /evidence\.yml settings\.fix_signals has only not_pr: signals, so no PR can be a fix\. Add a signal that marks a fix, such as label:bug\. A list replaces the defaults \[label:bug, title:fix, branch:fix\/\]\./]
+  ];
+  for (const [text, message] of cases) {
+    await assert.rejects(readPolicy(folderWith(t, text)), (error) => error instanceof ToolError && message.test(error.message), text);
+  }
+});
+
 test('readPolicy accepts title_after_key: like the other types', async (t) => {
   const cwd = folderWith(t, 'settings:\n  fix_signals: [label:bug, title_after_key:fix, branch:fix/]\n');
   assert.deepEqual(await readFixSignals(cwd), ['label:bug', 'title_after_key:fix', 'branch:fix/']);
@@ -219,8 +237,8 @@ test('readPolicy refuses a malformed fix_signals with a tool error that says wha
     ['settings:\n  fix_signals: label:bug\n', /must be a list/],
     ['settings:\n  fix_signals: []\n', /at least one signal/],
     ['settings:\n  fix_signals: [label:bug, 7]\n', /fix_signals\[1\].*not 7/],
-    ['settings:\n  fix_signals: [bug]\n', /"bug".*label:, title:, title_after_key:, title_after_tag:, branch:, pr: or tracker:/],
-    ['settings:\n  fix_signals: [issue:bug]\n', /"issue:bug".*label:, title:, title_after_key:, title_after_tag:, branch:, pr: or tracker:/],
+    ['settings:\n  fix_signals: [bug]\n', /"bug".*label:, title:, title_after_key:, title_after_tag:, branch:, pr:, not_pr: or tracker:/],
+    ['settings:\n  fix_signals: [issue:bug]\n', /"issue:bug".*label:, title:, title_after_key:, title_after_tag:, branch:, pr:, not_pr: or tracker:/],
     ['settings:\n  fix_signals: ["title_after_key:"]\n', /"title_after_key:".*needs a value/],
     ['settings:\n  fix_signals: ["title_after_key: fix"]\n', /"title_after_key: fix".*space/],
     ['settings:\n  fix_signals: ["title_after_tag:"]\n', /"title_after_tag:".*needs a value/],

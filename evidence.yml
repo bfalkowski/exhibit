@@ -11,7 +11,9 @@ settings:
   # that number (spec 9.1), so it matches only a title that starts with "192: Fix". Exhibit's fix
   # titles rarely do: they name the symptom. Branches start with task/, not fix/. The bug label
   # is the signal that works here (Building58 ticket 353 asks the room to add it to fix PRs).
-  fix_signals: [label:bug, title_after_key:fix, branch:fix/]
+  # PRs 91, 159 and 216 are features whose titles start with "N: Fix signal", so
+  # title_after_key:fix matches them. not_pr: makes each one no fix (spec 9.1).
+  fix_signals: [label:bug, title_after_key:fix, branch:fix/, not_pr:91, not_pr:159, not_pr:216]
 
 kinds:
   # The code that ships: the CLI, the Action, the schemas and the packages it installs.
