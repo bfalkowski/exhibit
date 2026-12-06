@@ -171,8 +171,9 @@ async function load() {
 
 // The form for one defect: what the person typed, or else the saved answer, or else the draft.
 // While Claude drafts, the page shows only the links. The person can answer them. When the draft
-// comes, the code and the category start from it. The links keep what the person chose. Known at
-// review starts from Exhibit's proposal, unless the page showed the label fields before.
+// comes, the code and the category start from it, unless the person threw the draft away. Then
+// they keep what the person typed. The links keep what the person chose. Known at review starts
+// from Exhibit's proposal, unless the page showed the label fields before.
 // `ready`: the form holds the current draft. `filled`: the page showed the label fields once.
 function formFor(entry) {
   const made = forms.get(entry.id);
@@ -180,7 +181,8 @@ function formFor(entry) {
   if (made && (made.ready || !entry.ready)) return made;
   if (made) {
     const known = made.filled ? made.known : entry.review ? entry.review.known_at_review : null;
-    Object.assign(made, { code: entry.draft ? entry.draft.code : '', category: entry.draft ? entry.draft.category : '', known, ready: true, filled: true });
+    if (!made.replaced) Object.assign(made, { code: entry.draft ? entry.draft.code : '', category: entry.draft ? entry.draft.category : '' });
+    Object.assign(made, { known, ready: true, filled: true });
     return made;
   }
   const answer = entry.answer;
@@ -297,7 +299,7 @@ function labelView(entry) {
     section.append(el('p', { class: 'draftnote' }, `Claude's draft (${entry.draft.model}), not saved yet. Edit any field, or `,
       el('a', { href: '#', onclick: (event) => { event.preventDefault(); Object.assign(form, { replaced: true, code: '', category: '' }); render(); }, text: 'throw the draft away and write your own' }), '.'));
   } else if (entry.draft && form.replaced) {
-    section.append(el('p', { class: 'draftnote', text: 'You threw Claude\'s draft away, so this label is your own.' }));
+    section.append(el('p', { class: 'draftnote', text: `You threw Claude's draft away, so this label is your own. The draft was: "${entry.draft.code}", in the category "${entry.draft.category}".` }));
   } else if (entry.draftStopped) {
     section.append(el('p', { class: 'draftnote warn', text: `Claude could not draft ${entry.id}: ${entry.draftError}. ${entry.draftStopped} Drafting is stopped for the rest of this run, so label by hand.` }));
   } else if (entry.draftError) {
@@ -420,23 +422,29 @@ async function act(action) {
   try {
     state = await post('answer', body);
   } catch (error) {
-    const replaced = action === 'save' && await reloadDraft(entry);
-    return showError(replaced ? `${error.message} The code and the category now show the new draft, in place of what you typed. Your evidence, links and known at review stay.` : error.message);
+    const reloaded = action === 'save' ? await reloadDraft(entry) : null;
+    const after = {
+      draft: ' The code and the category now show the new draft, in place of what you typed. Your evidence, links and known at review stay.',
+      own: ' You threw the draft away, so your code, category, evidence, links and known at review stay.'
+    };
+    return showError(`${error.message}${after[reloaded] || ''}`);
   }
   forms.delete(entry.id);
   advance();
 }
 
-// After a refused save: when Claude drafted the defect again, the code and the category start
-// from the new draft. The evidence, the links and known at review keep what the person gave.
-// Returns true when it put in the new draft.
+// After a refused save: when Claude drafted the defect again, the page takes the new draft. The
+// code and the category start from it, unless the person threw the draft away. The evidence, the
+// links and known at review keep what the person gave. Returns 'draft' when it put the new draft
+// in the fields, 'own' when the person's own label stays, or null when the draft did not change.
 async function reloadDraft(entry) {
   await load();
   const now = item();
-  if (!now || now.id !== entry.id || JSON.stringify(now.draft) === JSON.stringify(entry.draft)) return false;
-  formFor(now).ready = false;
+  if (!now || now.id !== entry.id || JSON.stringify(now.draft) === JSON.stringify(entry.draft)) return null;
+  const form = formFor(now);
+  form.ready = false;
   render();
-  return true;
+  return form.replaced ? 'own' : 'draft';
 }
 
 async function finish() {
