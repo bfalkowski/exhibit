@@ -166,6 +166,20 @@ test('a pair from the turn before in a loop does not count: the if in a do-while
   rmSync(dirname(out), { recursive: true, force: true });
 });
 
+test('the recorder stops the test file with an error when Node has neither process.getBuiltinModule nor require', () => {
+  const { text } = addRecorder(ONE_WAY_FIX, 'src/place.js', [[1, 5]]);
+  const out = join(mkdtempSync(join(tmpdir(), 'exhibit-pairs-old-node-')), 'seen.jsonl');
+  const file = join(dirname(out), 'place.mjs');
+  writeFileSync(file, `${text}\nplace([1, 2], 3, 1);\n`);
+  // The preload removes process.getBuiltinModule before the file runs, as on Node older than
+  // 20.16. An ES module has no require, so the recorder has no way to write the file.
+  const preload = 'data:text/javascript,delete process.getBuiltinModule;';
+  const result = spawnSync(process.execPath, ['--import', preload, file], { encoding: 'utf8', env: { PATH: process.env.PATH, EXHIBIT_PAIRS_OUT: out } });
+  assert.notEqual(result.status, 0, result.stderr);
+  assert.match(result.stderr, /this Node has no process\.getBuiltinModule, so the recorder cannot write .*Use Node 20\.16 or later/);
+  rmSync(dirname(out), { recursive: true, force: true });
+});
+
 test('the summary line names the test files that failed twice, also when no case is left untried', () => {
   const failed = [{ test: 'test/a.test.js', log: '.exhibit/condition-pairs/test-1-again.log' }];
   const conditions = [{ id: 'a', file: 'a.js', line: 1, column: 1, code: 'x' }];
