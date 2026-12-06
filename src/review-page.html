@@ -131,8 +131,9 @@ let showSummary = false;
 let poll = null;
 // What the person typed or switched on each defect, kept while they move between defects.
 const forms = new Map();
-// The defects this page told the server it showed, for the count of shown defects.
-const told = new Set();
+// The defect this page last told the server it shows. The server counts the shown defects, and
+// prepares the defect on screen and the next ones.
+let told = null;
 
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
@@ -169,15 +170,28 @@ async function load() {
 }
 
 // The form for one defect: what the person typed, or else the saved answer, or else the draft.
+// While Claude drafts, the page shows only the links. The person can answer them. When the draft
+// comes, the code and the category start from it, unless the person threw the draft away. Then
+// they keep what the person typed. The links keep what the person chose. Known at review starts
+// from Exhibit's proposal, unless the page showed the label fields before.
+// `ready`: the form holds the current draft. `filled`: the page showed the label fields once.
 function formFor(entry) {
-  if (forms.has(entry.id)) return forms.get(entry.id);
+  const made = forms.get(entry.id);
+  if (made && !entry.ready) made.ready = false;
+  if (made && (made.ready || !entry.ready)) return made;
+  if (made) {
+    const known = made.filled ? made.known : entry.review ? entry.review.known_at_review : null;
+    if (!made.replaced) Object.assign(made, { code: entry.draft ? entry.draft.code : '', category: entry.draft ? entry.draft.category : '' });
+    Object.assign(made, { known, ready: true, filled: true });
+    return made;
+  }
   const answer = entry.answer;
   const draft = entry.draft;
   const source = answer || draft || {};
   const decided = {};
   if (answer) for (const link of entry.links) decided[link.pr] = answer.rejected_prs.includes(link.pr) ? 'r' : 'k';
   const known = answer && answer.known_at_review !== undefined ? answer.known_at_review : entry.review ? entry.review.known_at_review : null;
-  const form = { code: source.code || '', category: source.category || '', caught: answer ? answer.would_have_caught : '', links: decided, known, replaced: Boolean(answer && answer.draft === 'replaced') };
+  const form = { code: source.code || '', category: source.category || '', caught: answer ? answer.would_have_caught : '', links: decided, known, replaced: Boolean(answer && answer.draft === 'replaced'), ready: entry.ready, filled: entry.ready };
   forms.set(entry.id, form);
   return form;
 }
@@ -195,9 +209,9 @@ function render() {
     return;
   }
   if (location.hash.slice(1) !== entry.id) history.replaceState(null, '', '#' + entry.id);
-  if (!told.has(entry.id)) {
-    told.add(entry.id);
-    post('seen', { id: entry.id }).catch(() => told.delete(entry.id));
+  if (told !== entry.id) {
+    told = entry.id;
+    post('seen', { id: entry.id }).catch(() => { if (told === entry.id) told = null; });
   }
   main.append(fixView(entry), linksView(entry), labelView(entry));
   if (!entry.ready && poll === null) poll = setTimeout(() => { poll = null; load(); }, 1000);
@@ -285,7 +299,7 @@ function labelView(entry) {
     section.append(el('p', { class: 'draftnote' }, `Claude's draft (${entry.draft.model}), not saved yet. Edit any field, or `,
       el('a', { href: '#', onclick: (event) => { event.preventDefault(); Object.assign(form, { replaced: true, code: '', category: '' }); render(); }, text: 'throw the draft away and write your own' }), '.'));
   } else if (entry.draft && form.replaced) {
-    section.append(el('p', { class: 'draftnote', text: 'You threw Claude\'s draft away, so this label is your own.' }));
+    section.append(el('p', { class: 'draftnote', text: `You threw Claude's draft away, so this label is your own. The draft was: "${entry.draft.code}", in the category "${entry.draft.category}".` }));
   } else if (entry.draftStopped) {
     section.append(el('p', { class: 'draftnote warn', text: `Claude could not draft ${entry.id}: ${entry.draftError}. ${entry.draftStopped} Drafting is stopped for the rest of this run, so label by hand.` }));
   } else if (entry.draftError) {
@@ -400,16 +414,37 @@ async function act(action) {
     Object.assign(body, {
       code: form.code, category: form.category, would_have_caught: form.caught,
       rejected_prs: entry.links.filter((link) => form.links[link.pr] === 'r').map((link) => link.pr),
-      known_at_review: form.known, ...(form.replaced ? { draft: 'replaced' } : {})
+      known_at_review: form.known, ...(form.replaced ? { draft: 'replaced' } : {}),
+      // The server saves this draft as claude_draft, and refuses the save when Claude drafted again.
+      shown_draft: entry.draft
     });
   }
   try {
     state = await post('answer', body);
   } catch (error) {
-    return showError(error.message);
+    const reloaded = action === 'save' ? await reloadDraft(entry) : null;
+    const after = {
+      draft: ' The code and the category now show the new draft, in place of what you typed. Your evidence, links and known at review stay.',
+      own: ' You threw the draft away, so your code, category, evidence, links and known at review stay.'
+    };
+    return showError(`${error.message}${after[reloaded] || ''}`);
   }
   forms.delete(entry.id);
   advance();
+}
+
+// After a refused save: when Claude drafted the defect again, the page takes the new draft. The
+// code and the category start from it, unless the person threw the draft away. The evidence, the
+// links and known at review keep what the person gave. Returns 'draft' when it put the new draft
+// in the fields, 'own' when the person's own label stays, or null when the draft did not change.
+async function reloadDraft(entry) {
+  await load();
+  const now = item();
+  if (!now || now.id !== entry.id || JSON.stringify(now.draft) === JSON.stringify(entry.draft)) return null;
+  const form = formFor(now);
+  form.ready = false;
+  render();
+  return form.replaced ? 'own' : 'draft';
 }
 
 async function finish() {
