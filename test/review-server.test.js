@@ -31,7 +31,7 @@ const post = (url, body, headers = { 'content-type': 'application/json' }) => fe
 async function started(t) {
   const cwd = folderWithHistory(t);
   const session = await createReviewSession({ cwd, now: () => new Date('2026-11-21T10:00:00Z') });
-  await session.prepared;
+  await session.ready();
   const server = await startReviewServer(session);
   t.after(() => server.close());
   return { cwd, server };
