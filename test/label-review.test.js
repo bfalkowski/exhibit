@@ -256,8 +256,10 @@ test('whatWentWrong gives one plain line from the fix PR body', () => {
   assert.equal(whatWentWrong({ title: 'T', body: 'x'.repeat(400) }).length, 300);
 });
 
+// The line about the bug for a fix PR with this body.
+const what = (body) => whatWentWrong({ title: 'The title', body });
+
 test('whatWentWrong reads the text under a heading that has no blank line after it', () => {
-  const what = (body) => whatWentWrong({ title: 'The title', body });
   assert.equal(what('## Why\nThe Board read failed.\n\n## How\nWe added backoff.'), 'The Board read failed.');
   assert.equal(what('Ticket 148.\n\n## Why\nThe Board read failed.'), 'The Board read failed.');
   // The sentence under the heading, not the next paragraph.
@@ -273,4 +275,29 @@ test('whatWentWrong reads the text under a heading that has no blank line after 
   assert.equal(what('## Why\n#148 broke the board read.'), '#148 broke the board read.');
   assert.equal(what('#Why\nNot a heading.'), '#Why Not a heading.');
   assert.equal(what('##\nThe text.'), 'The text.');
+});
+
+test('whatWentWrong skips fenced code blocks', () => {
+  // A Why part that starts with a code block: the sentence after it, not the language name.
+  assert.equal(what('## Why\n\n```sh\nnpm test\n```\n\nThe test failed on main.'), 'The test failed on main.');
+  assert.equal(what('## Why\n```sh\nnpm test\n```\nThe test failed on main.'), 'The test failed on main.');
+  // A "# comment" line inside a block is code, not a heading, so the Why part goes on after it.
+  assert.equal(what('## Why\n```sh\n# run the test\nnpm test\n```\nThe test failed.\n\n## How\nWe fixed it.'), 'The test failed.');
+  // Tildes fence a block too, and only a fence of the same mark that is as long ends it.
+  assert.equal(what('## Why\n~~~\n# x\n```\n~~~\nThe tilde block ended.'), 'The tilde block ended.');
+  assert.equal(what('## Why\n````md\n```\n# x\n```\n````\nThe long fence ended.'), 'The long fence ended.');
+  // A fence in a list item still counts.
+  assert.equal(what('## Why\n- ```\n  # x\n  ```\n- The list text.'), 'The list text.');
+  // A line of code with a list mark before its backticks does not end the block.
+  assert.equal(what('## Why\n```\n- ```\n# x\n```\nAfter the block.'), 'After the block.');
+  // A block in a quote ends at a quoted fence.
+  assert.equal(what('## Why\n> ```\n> # x\n> ```\n> The quote text.'), 'The quote text.');
+  // A block with no closing fence runs to the end of the body.
+  assert.equal(what('Ticket 148.\n\n## Why\n```\n# x\nnot the line'), 'Ticket 148.');
+  // A body of only code gives the title.
+  assert.equal(what('```\ncode\n```'), 'The title');
+  // Two backticks are not a fence.
+  assert.equal(what('``x`` broke the read.'), 'x broke the read.');
+  // Three backticks with a backtick later on the line are inline code, not a fence.
+  assert.equal(what('```x``` broke the read.\n\nMore.'), 'x broke the read.');
 });
