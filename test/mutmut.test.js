@@ -352,6 +352,12 @@ test('a mutant whose test run crashed mutmut\'s test runner counts as survived, 
   assert.deepEqual(result.details.equivalent_mutants, []);
   assert.deepEqual(result.details.test_runner_crash_mutants.map(({ file, column }) => ({ file, column })), [{ file: 'py/shop/inside.py', column: 4 }]);
   assert.match(result.how_to_fix, /mutmut's test runner crashed on 1 of the mutants that survived, and summary.md lists them apart\. Read the mutmut log/);
+  // Every mutant that survived is a crash, so a new test would not help.
+  assert.doesNotMatch(result.how_to_fix, /add a test/);
+  // With a real survivor too, the advice to add a test comes back, and the crash still has its line.
+  const both = await mutationCollector({ runMutmut: fakeMutmut([], { mutants: mutmutMutants(['Killed', 'Killed', 'Survived', 'TestRunnerCrash']), complete: true, timedOut: false, code: 0 }) })({ params: { min: 0.8 } }, { ...context, equivalentMutants: [] });
+  assert.equal(both.status, 'failed');
+  assert.match(both.how_to_fix, /add a test that fails on the mutant[\s\S]*mutmut's test runner crashed on 1 of the mutants that survived/);
   assert.match(describeMutation(result.details), /Counted as survived, because mutmut's test runner crashed on them[\s\S]*py\/shop\/inside.py:2 swap_op/);
 });
 

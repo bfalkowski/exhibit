@@ -438,9 +438,13 @@ export function judge(runResult, min, marks = []) {
   const rate = (killed + timeout) / n;
   const { low, high } = clopperPearson(killed + timeout, n);
   const shown = `${n - killed - timeout} of ${n} mutants on the changed lines survived, so the catch rate is ${fixedRate(rate)}, with the 95% interval ${fixedRate(low)} to ${fixedRate(high)}.${partial}`;
+  // A test cannot fix a crash of mutmut's test runner, so the advice to add tests is only there
+  // when a mutant survived the tests, or no test reached it.
   const crashes = details.test_runner_crash_mutants.length;
-  const crashHelp = crashes === 0 ? '' : ` mutmut's test runner crashed on ${crashes} of the mutants that survived, and summary.md lists them apart. Read the mutmut log named in details.mutmut, fix the cause, and run exhibit check again.`;
-  const survivorsHelp = `For each surviving mutant listed in summary.md, add a test that fails on the mutant and passes on the code. A survivor that cannot change what the code does (an equivalent mutant) needs a person to judge it: a person can mark it under equivalent_mutants in the policy, and later runs on the same code then leave it out (spec 9.5).${crashHelp}`;
+  const crashHelp = `mutmut's test runner crashed on ${crashes} of the mutants that survived, and summary.md lists them apart. Read the mutmut log named in details.mutmut, fix the cause, and run exhibit check again.`;
+  const testHelp = 'For each surviving mutant listed in summary.md, add a test that fails on the mutant and passes on the code. A survivor that cannot change what the code does (an equivalent mutant) needs a person to judge it: a person can mark it under equivalent_mutants in the policy, and later runs on the same code then leave it out (spec 9.5).';
+  const onlyCrashes = crashes > 0 && n - killed - timeout === crashes;
+  const survivorsHelp = onlyCrashes ? crashHelp : crashes > 0 ? `${testHelp} ${crashHelp}` : testHelp;
   if (complete ? rate >= min : low >= min) return { status: 'met', details };
   if (complete || high < min) {
     return { status: 'failed', details, how_to_fix: `${shown} The policy's min is ${min}. ${survivorsHelp}` };
