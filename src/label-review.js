@@ -139,7 +139,7 @@ export async function createReviewSession({ cwd, draft, issues, now = () => new 
 
   function find(id) {
     const item = items.find((candidate) => candidate.defect.id === id);
-    if (item === undefined) throw new ToolError(`there is no open defect ${id} on this page.`);
+    if (item === undefined) throw new ToolError(`there is no defect ${id} on this page.`);
     return item;
   }
 
@@ -186,7 +186,14 @@ export async function createReviewSession({ cwd, draft, issues, now = () => new 
   async function answerLinks(item, action, body) {
     const { label } = item.defect;
     if (action !== 'save') {
-      if (item.saved !== null) await replaceFirstLine(cwd, item.saved, label);
+      if (item.saved !== null) {
+        try {
+          await replaceFirstLine(cwd, item.saved, label);
+        } catch (error) {
+          if (!(error instanceof ToolError)) throw error;
+          throw new ToolError(`the line for ${item.defect.id} in ${LABELS} changed outside this page, so the page did not put it back as it was. Check the file, then run exhibit label --review again.`);
+        }
+      }
       Object.assign(item, { saved: null, reply: null, state: action === 'skip' ? 'skipped' : 'later' });
       return;
     }

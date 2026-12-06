@@ -117,7 +117,7 @@ test('shown counts the defects the page showed, as the terminal flow counts them
   // An answer counts its defect as shown, even when the page did not say it showed it.
   await session.answer('D-007', { action: 'later' });
   assert.deepEqual(session.summary().run, { shown: 2, labeled: 0, skipped: 1, open: 3, relinked: 0, new_links: 0 });
-  assert.throws(() => session.seen('D-999'), /no open defect D-999/);
+  assert.throws(() => session.seen('D-999'), /no defect D-999/);
 });
 
 test('lines written before the page are kept, their defects are not shown, and their categories are in the pick list', async (t) => {
@@ -141,7 +141,7 @@ test('an answer that does not fit the schema writes nothing and says why', async
   await session.ready();
   await assert.rejects(session.answer('D-012', { action: 'save', ...ANSWER, would_have_caught: '' }), (error) => error instanceof ToolError && /would_have_caught/.test(error.message));
   await assert.rejects(session.answer('D-012', { action: 'save', ...ANSWER, rejected_prs: [99] }), /PR 99 is not a link of D-012/);
-  await assert.rejects(session.answer('D-999', { action: 'skip' }), /no open defect D-999/);
+  await assert.rejects(session.answer('D-999', { action: 'skip' }), /no defect D-999/);
   await assert.rejects(session.answer('D-012', { action: 'maybe' }), /unknown action/);
   assert.equal(existsSync(labelsPath(cwd)), false);
 });
@@ -485,7 +485,7 @@ test('the category counts use the answered new links, so a kept new link counts'
   assert.deepEqual(session.summary().categories[0].counted, ['D-012', 'D-007', 'D-006']);
 });
 
-test('a new links answer that rejects a PR that is not a new link, or changes the label, writes nothing', async (t) => {
+test('a new links answer cannot reject a PR that is not a new link, and cannot change the rest of the label', async (t) => {
   const cwd = folderWithHistory(t);
   writeLabels(cwd, [shopLabel(12, [1]), shopLabel(7, [2, 3]), shopLabel(6, [1])]);
   const before = readFileSync(labelsPath(cwd), 'utf8');
@@ -513,4 +513,17 @@ test('when the first line changed outside the page, the new links are not writte
   assert.equal(readFileSync(labelsPath(cwd), 'utf8'), edited);
   assert.equal(session.state().items[0].state, 'open');
   assert.deepEqual(session.summary().run.relinked, 0);
+});
+
+test('a skip after a save does not put the line back when it changed outside the page, and says so', async (t) => {
+  const cwd = folderWithHistory(t);
+  writeLabels(cwd, [shopLabel(12, [1]), shopLabel(7, [2, 3]), shopLabel(6, [1])]);
+  const session = await createReviewSession({ cwd, now });
+  await session.ready();
+  await session.answer('D-012', { action: 'save', rejected_prs: [] });
+  writeLabels(cwd, [{ ...shopLabel(12, [1, 11]), code: 'Edited by hand' }, shopLabel(7, [2, 3]), shopLabel(6, [1])]);
+  const edited = readFileSync(labelsPath(cwd), 'utf8');
+  await assert.rejects(session.answer('D-012', { action: 'skip' }), (error) => error instanceof ToolError && /did not put it back as it was/.test(error.message));
+  assert.equal(readFileSync(labelsPath(cwd), 'utf8'), edited);
+  assert.equal(session.state().items[0].state, 'saved');
 });

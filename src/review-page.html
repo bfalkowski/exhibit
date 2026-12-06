@@ -123,7 +123,7 @@
   <h3>New links of a labeled defect</h3>
   <p>After the defects with no label, the page shows each labeled defect that a later <code>exhibit history</code> run linked to a new PR. Keep or reject only the new links. The rest of the label stays as it is, so the page shows it but you cannot change it here. <b>Save the links (1)</b> puts the answers into the same line. <b>Skip (3)</b> and <b>Later (D)</b> leave the line as it was, and the next run asks again.</p>
   <h3>Keys</h3>
-  <p><kbd>1</kbd> Accept, <kbd>2</kbd> Edit, <kbd>3</kbd> Not a bug / skip, <kbd>D</kbd> Later, <kbd>←</kbd> <kbd>→</kbd> Back and Next, <kbd>K</kbd> keep every link, <kbd>R</kbd> reject every link, <kbd>?</kbd> this help. In a text field, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> accepts and <kbd>Esc</kbd> leaves the field.</p>
+  <p><kbd>1</kbd> Accept, or Save the links for a labeled defect, <kbd>2</kbd> Edit, <kbd>3</kbd> Not a bug / skip, or Skip, <kbd>D</kbd> Later, <kbd>←</kbd> <kbd>→</kbd> Back and Next, <kbd>K</kbd> keep every link, <kbd>R</kbd> reject every link, <kbd>?</kbd> this help. In a text field, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> accepts and <kbd>Esc</kbd> leaves the field.</p>
   <p>Each answer is saved to <code>.exhibit/labels.jsonl</code> at once. Back and a new answer replace it.</p>
   <button type="button" id="helpClose">Close</button>
 </aside>
@@ -239,10 +239,18 @@ function render() {
 function renderList() {
   const list = document.getElementById('list');
   list.replaceChildren(...state.items.map((entry) => {
-    const word = isRelink(entry) && entry.state === 'open' ? 'new links' : isRelink(entry) && entry.state === 'saved' ? 'links saved' : entry.state === 'saved' ? (entry.labeled_by === 'claude_draft_confirmed' ? 'accepted' : entry.labeled_by === 'claude_draft_edited' ? 'edited' : 'saved') : entry.state === 'skipped' ? 'skipped' : entry.state;
+    const word = badgeWord(entry);
     return el('li', {}, el('button', { type: 'button', class: entry.id === current && !showSummary ? 'current' : '', onclick: () => go(entry.id) },
       el('span', { class: 'nid', text: entry.id }), el('span', { class: 'ntitle', text: entry.fix.title }), el('span', { class: `badge ${isRelink(entry) && entry.state === 'open' ? 'relink' : entry.state}`, text: word })));
   }));
+}
+
+// The word in the side list for one defect's state.
+function badgeWord(entry) {
+  if (isRelink(entry) && entry.state === 'open') return 'new links';
+  if (isRelink(entry) && entry.state === 'saved') return 'links saved';
+  if (entry.state !== 'saved') return entry.state;
+  return { claude_draft_confirmed: 'accepted', claude_draft_edited: 'edited' }[entry.labeled_by] || 'saved';
 }
 
 function fixView(entry) {
@@ -379,7 +387,7 @@ function summaryView() {
   const section = el('section', {}, el('h2', { text: 'Summary' }));
   const relinks = state.items.filter(isRelink);
   const opens = state.items.filter((entry) => !isRelink(entry));
-  section.append(el('p', { text: `This run: ${run.labeled} labeled, ${run.skipped} skipped or left for later, ${run.open} of ${opens.length} still with no label.` }));
+  if (opens.length > 0) section.append(el('p', { text: `This run: ${run.labeled} labeled, ${run.skipped} skipped or left for later, ${run.open} of ${opens.length} still with no label.` }));
   if (relinks.length > 0) section.append(el('p', { text: `New links: answered for ${run.relinked} labeled ${run.relinked === 1 ? 'defect' : 'defects'}, ${run.new_links} of ${relinks.length} still with new links.` }));
   if (summary.draftsText) for (const text of summary.draftsText) section.append(el('p', { class: 'meta', text }));
   const ready = summary.categories.filter((row) => row.rule === 'ready');
