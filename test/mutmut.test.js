@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildExhibit, renderSummary } from '../src/check.js';
 import { checkExhibit } from '../src/exhibit-schema.js';
-import { mutationCollector } from '../src/mutation.js';
+import { describeMutation, mutationCollector } from '../src/mutation.js';
 import { MUTMUT_VERSION, mutmutStatus, pythonProjects, readMutmutOutcome } from '../src/mutmut.js';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
 
@@ -244,7 +244,10 @@ test('mutmut\'s exit codes count as Exhibit counts Stryker\'s statuses: timeouts
   assert.equal(mutmutStatus(1), 'Killed');
   assert.equal(mutmutStatus(0), 'Survived');
   assert.equal(mutmutStatus(33), 'NoCoverage');
-  for (const code of [24, -24, 36, 152, 255]) assert.equal(mutmutStatus(code), 'Timeout');
+  for (const code of [24, -24, 36, 152]) assert.equal(mutmutStatus(code), 'Timeout');
+  // mutmut calls 255 a timeout too, but in mutmut 3.8.1 only a crash in its test runner gives it:
+  // the child calls os._exit(-1). It counts as survived, listed apart, never as killed.
+  assert.equal(mutmutStatus(255), 'TestRunnerCrash');
   assert.equal(mutmutStatus(-11), 'RuntimeError');
   assert.equal(mutmutStatus(37), 'CompileError');
   assert.equal(mutmutStatus(34), 'Ignored');
@@ -332,6 +335,32 @@ test('the mutmut part needs no settings.mutation_test_files, gets the budget, an
   assert.deepEqual(result.details.survivors.map((mutant) => mutant.file), ['py/shop/inside.py']);
 });
 
+test('a mutant whose test run crashed mutmut\'s test runner counts as survived, is listed apart, and cannot be marked as equivalent', async (t) => {
+  const fixture = buildRepo(t, { heads: { change: { 'py/shop/inside.py': NEW_CODE, 'py/tests/test_inside.py': WEAK_TEST } } });
+  // A mark that matches the crashed mutant. It must not take the mutant out of the count.
+  const marks = [{ file: 'py/shop/inside.py', line_text: 'return x * 2', mutator: 'swap_op', original: 'a', replacement: 'b', reason: 'a person marked it' }];
+  const context = { cwd: fixture.repo, base: fixture.sha('start'), head: fixture.sha('change'), settings: {}, env: gitEnv(fixture.home), equivalentMutants: marks };
+  const runMutmut = fakeMutmut([], { mutants: mutmutMutants(['Killed', 'Killed', 'Killed', 'TestRunnerCrash']), complete: true, timedOut: false, code: 0 });
+  const result = await mutationCollector({ runMutmut })({ params: { min: 0.8 } }, context);
+  // 3 of 4: with the crash counted as killed, the rate would be 1 and the policy met.
+  assert.equal(result.status, 'failed');
+  assert.equal(result.details.survived, 1);
+  assert.equal(result.details.timeout, 0);
+  assert.equal(result.details.catch_rate, 0.75);
+  assert.deepEqual(result.details.survivors, []);
+  assert.deepEqual(result.details.timeout_mutants, []);
+  assert.deepEqual(result.details.equivalent_mutants, []);
+  assert.deepEqual(result.details.test_runner_crash_mutants.map(({ file, column }) => ({ file, column })), [{ file: 'py/shop/inside.py', column: 4 }]);
+  assert.match(result.how_to_fix, /mutmut's test runner crashed on 1 of the mutants that survived, and summary.md lists them apart\. Read the mutmut log/);
+  // Every mutant that survived is a crash, so a new test would not help.
+  assert.doesNotMatch(result.how_to_fix, /add a test/);
+  // With a real survivor too, the advice to add a test comes back, and the crash still has its line.
+  const both = await mutationCollector({ runMutmut: fakeMutmut([], { mutants: mutmutMutants(['Killed', 'Killed', 'Survived', 'TestRunnerCrash']), complete: true, timedOut: false, code: 0 }) })({ params: { min: 0.8 } }, { ...context, equivalentMutants: [] });
+  assert.equal(both.status, 'failed');
+  assert.match(both.how_to_fix, /add a test that fails on the mutant[\s\S]*mutmut's test runner crashed on 1 of the mutants that survived/);
+  assert.match(describeMutation(result.details), /Counted as survived, because mutmut's test runner crashed on them[\s\S]*py\/shop\/inside.py:2 swap_op/);
+});
+
 test('a change with JavaScript and Python runs Stryker and mutmut, and counts their mutants together', async (t) => {
   const fixture = buildRepo(t, { heads: { change: { 'py/shop/inside.py': NEW_CODE, 'src/inside.js': 'export const a = 1;\n', 'test/inside.test.js': "import '../src/inside.js';\n" } } });
   const context = { cwd: fixture.repo, base: fixture.sha('start'), head: fixture.sha('change'), settings: { mutation_test_files: ['test/*.test.js'] }, env: gitEnv(fixture.home) };
@@ -343,6 +372,7 @@ test('a change with JavaScript and Python runs Stryker and mutmut, and counts th
   assert.equal(result.details.catch_rate, 0.75);
   assert.deepEqual(result.details.survivors.map((mutant) => mutant.file), ['src/inside.js']);
   assert.deepEqual(result.details.timeout_mutants.map((mutant) => mutant.file), ['py/shop/inside.py']);
+  assert.deepEqual(result.details.test_runner_crash_mutants, []);
   assert.deepEqual(result.details.test_files, ['test/inside.test.js']);
   assert.equal(result.details.output, '.exhibit/mutation/output.log');
   assert.deepEqual(result.details.mutmut, [{ project: 'py', output: '.exhibit/mutation/mutmut-py.log', complete: true }]);
