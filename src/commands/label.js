@@ -36,8 +36,9 @@ function plural(n, word, words = `${word}s`) {
 //
 // With --review, it asks no question in the terminal. It starts a small server on 127.0.0.1 and
 // opens the review page in the browser, where the person labels one defect per screen and can go
-// back and forth (src/label-review.js). Each action writes labels.jsonl at once, in the same
-// format. It stops when the person presses Finish on the page, or Ctrl+C here, and then prints the
+// back and forth (src/label-review.js). After them, it shows each labeled defect with new links,
+// and asks only to keep or reject each new link. Each action writes labels.jsonl at once, in the
+// same format. It stops when the person presses Finish on the page, or Ctrl+C here, and then prints the
 // same summary. --no-open prints the page's address and does not open a browser. `openBrowser` and
 // `signals` are for tests: what opens the page, and where SIGINT comes from.
 export async function label(argv, { cwd, env = {}, fetch, stdin, stdout, stderr, now, openBrowser = openInBrowser, signals = process }) {
@@ -65,7 +66,7 @@ export async function label(argv, { cwd, env = {}, fetch, stdin, stdout, stderr,
     stdout.write(JSON.stringify({ ...summary, output: LABELS }) + '\n');
     return;
   }
-  const links = newLinksText(summary, options.review);
+  const links = newLinksText(summary);
   if (summary.shown === 0) {
     stdout.write(`Every escaped defect has a code already. ${links}The labels are in ${LABELS}.\n${draftsText(summary.drafts)}`);
     return;
@@ -77,12 +78,10 @@ export async function label(argv, { cwd, env = {}, fetch, stdin, stdout, stderr,
   stdout.write(`\n${labeled}${links}The labels are in ${LABELS}.\n${draftsText(summary.drafts)}`);
 }
 
-// What the end of the run says about labeled defects with new SZZ links (spec 8.4), or ''. The
-// review page does not ask about them, so with --review it says to run exhibit label without it.
-function newLinksText({ relinked, new_links: left }, review) {
+// What the end of the run says about labeled defects with new SZZ links (spec 8.4), or ''.
+function newLinksText({ relinked, new_links: left }) {
   const answered = relinked > 0 ? `Answered the new links of ${relinked} labeled ${plural(relinked, 'defect')}. ` : '';
   if (left === 0) return relinked > 0 ? `${answered}Every labeled defect has an answer for each SZZ link now.\n` : '';
-  if (review) return `${left} labeled ${plural(left, 'defect has', 'defects have')} new SZZ links that nobody kept or rejected yet. Run exhibit label without --review to answer them.\n`;
   return `${answered}${left} labeled ${plural(left, 'defect')} still ${plural(left, 'has', 'have')} new SZZ links. Run exhibit label again to answer them.\n`;
 }
 
@@ -90,8 +89,8 @@ function newLinksText({ relinked, new_links: left }, review) {
 // the shape labelDefects returns it.
 async function reviewInBrowser({ cwd, draft, issues, now, screen, open, signals }) {
   const session = await createReviewSession({ cwd, draft, issues, now });
-  const total = session.state().items.length;
-  if (total > 0) {
+  const { items } = session.state();
+  if (items.length > 0) {
     const server = await startReviewServer(session);
     let stop;
     const interrupted = new Promise((resolve) => {
@@ -99,7 +98,7 @@ async function reviewInBrowser({ cwd, draft, issues, now, screen, open, signals 
       signals.once('SIGINT', stop);
     });
     try {
-      screen.write(`${total} escaped ${plural(total, 'defect has', 'defects have')} no code yet. Label ${plural(total, 'it', 'them')} on the review page:\n  ${server.url}\n` +
+      screen.write(`${reviewText(items)} on the review page:\n  ${server.url}\n` +
         `Each answer is saved to ${LABELS} at once. Press Finish on the page, or Ctrl+C here, when you are done.\n`);
       if (open !== null) open(server.url, (problem) => screen.write(`exhibit: warning: could not open a browser (${problem}). Open the address above by hand.\n`));
       // A bug while preparing a defect fails the run, so it is not lost behind the page.
@@ -112,6 +111,19 @@ async function reviewInBrowser({ cwd, draft, issues, now, screen, open, signals 
   }
   const { run, drafts } = session.summary();
   return draft === undefined ? run : { ...run, drafts };
+}
+
+// What the person does on the review page: label the defects with no code, and answer the new
+// links of the labeled defects. For example "2 escaped defects have no code yet, and 1 labeled
+// defect has new SZZ links. Answer them".
+function reviewText(items) {
+  const open = items.filter((item) => item.kind === 'open').length;
+  const relink = items.length - open;
+  const parts = [];
+  if (open > 0) parts.push(`${open} escaped ${plural(open, 'defect has', 'defects have')} no code yet`);
+  if (relink > 0) parts.push(`${relink} labeled ${plural(relink, 'defect has', 'defects have')} new SZZ links`);
+  if (relink === 0) return `${parts[0]}. Label ${plural(open, 'it', 'them')}`;
+  return `${parts.join(', and ')}. Answer ${plural(items.length, 'it', 'them')}`;
 }
 
 // Opens `url` in the person's browser. Calls `warn` with the problem when it cannot.
