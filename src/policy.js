@@ -4,6 +4,7 @@ import { isAbsolute, join, posix } from 'node:path';
 import { parse } from 'yaml';
 import { DEFAULT_FIX_SIGNALS, REVERT_SIGNAL } from './fix-signals.js';
 import { schemaProblems } from './json-schema.js';
+import { mutantKey } from './mutant-key.js';
 import { ToolError } from './tool-error.js';
 
 // The policy's path in the repo when --policy does not give another one.
@@ -54,6 +55,7 @@ export function parsePolicy(text, path = DEFAULT_POLICY) {
   if (problems.length > 0) throw new ToolError(problems.map((problem) => describe(problem, path)).join('\n'));
   checkJira(policy.settings ?? {}, path);
   checkProjectFolders(policy.settings ?? {}, path);
+  checkMarks(policy.equivalent_mutants ?? [], path);
   return withDefaults(policy);
 }
 
@@ -133,6 +135,18 @@ function checkSignals(signals, file) {
     const first = signals.indexOf(signal);
     if (type === 'pr' && first < i) throw new ToolError(`${at} is "${signal}", the same as settings.fix_signals[${first}]. Name each PR once.`);
     if (type === 'tracker' && !TRACKERS.includes(value)) throw new ToolError(`${at} is "${signal}". A tracker: signal names a tracker Exhibit knows: ${TRACKERS.map((name) => `tracker:${name}`).join(', ')}.`);
+  });
+}
+
+// Two marks of equivalent mutants with the same key (spec 9.5) would be silent: only one reason
+// can hold, and a reviewer may read the other one. So refuse the second, and name both
+// places, as checkSignals does for a repeated pr: signal.
+function checkMarks(marks, file) {
+  const seen = new Map();
+  marks.forEach((mark, i) => {
+    const key = mutantKey(mark);
+    if (seen.has(key)) throw new ToolError(`${file} equivalent_mutants[${i}] has the same file, line_text, mutator, original and replacement as equivalent_mutants[${seen.get(key)}]. Keep one mark for each mutant.`);
+    seen.set(key, i);
   });
 }
 

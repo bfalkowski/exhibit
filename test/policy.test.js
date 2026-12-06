@@ -306,6 +306,17 @@ test('readPolicy refuses a mark with no reason, an empty reason or an unknown fi
   await refuses(t, mark(`${MARK}\n    line: 3`), /^evidence\.yml equivalent_mutants\[0\] has a field the schema does not allow: line\.$/);
 });
 
+test('readPolicy refuses two marks with the same key, and names both places', async (t) => {
+  // The same five fields with another reason: judge would keep only the last reason.
+  const twice = `version: 3\nequivalent_mutants:\n  - ${MARK}\n  - ${MARK.replace('src/a.js', 'src/b.js')}\n  - ${MARK.replace('a is never 0 here.', 'Another reason.')}\n`;
+  await refuses(t, twice, /^evidence\.yml equivalent_mutants\[2\] has the same file, line_text, mutator, original and replacement as equivalent_mutants\[0\]\. Keep one mark for each mutant\.$/);
+  // A mark that differs in one field of the key is another mark.
+  for (const [from, to] of [['src/a.js', 'src/b.js'], ['return a;', 'return b;'], ['EqualityOperator', 'ConditionalExpression'], ['original: a > 0', 'original: a'], ['a >= 0', 'a < 0']]) {
+    const two = `version: 3\nequivalent_mutants:\n  - ${MARK}\n  - ${MARK.replace(from, to)}\n`;
+    assert.equal((await readPolicy(folderWith(t, two))).equivalent_mutants.length, 2, to);
+  }
+});
+
 test('readPolicy refuses code that YAML reads as another type or as empty text, so a mark that never matches does not hide', async (t) => {
   // Stryker's replacements true, [] and "" need the quotes that evidence.json gives them.
   await refuses(t, mark(MARK.replace('replacement: a >= 0', 'replacement: true')), /^evidence\.yml equivalent_mutants\[0\]\.replacement must be string, not boolean\.$/);

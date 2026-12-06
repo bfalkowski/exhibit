@@ -484,7 +484,7 @@
         "array",
         "null"
       ],
-      "description": "Surviving mutants that a person marked as equivalent: a change that cannot alter what the code does (spec 9.5). A mutant that survived, or that no test reached, and that matches a mark in all five of file, line_text, mutator, original and replacement, does not count in the catch rate. exhibit check reads the marks from the base commit, as it reads the rest of this file, so a change to them needs a person. Copy each of the five values as the quoted JSON string that evidence.json gives, so YAML reads it as the same text.",
+      "description": "Surviving mutants that a person marked as equivalent: a change that cannot alter what the code does (spec 9.5). A mutant that survived, or that no test reached, and that matches a mark in all five of file, line_text, mutator, original and replacement, does not count in the catch rate. exhibit check reads the marks from the base commit, as it reads the rest of this file, so a change to them needs a person. Copy each of the five values as the quoted JSON string that evidence.json gives, so YAML reads it as the same text. Two marks with the same five fields are an error.",
       "items": {
         "type": "object",
         "additionalProperties": false,
