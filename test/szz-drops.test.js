@@ -861,9 +861,22 @@ test('comments: a later code row with a real "/*" after a string still stops the
   assert.deepEqual(counted(result), [['a.js', [5, 6]]]);
 });
 
-test('comments: a known wrong guess: a quote or "//" in a regex literal hides a later "/*" on the row', () => {
+test('comments: a quote or "//" in a regex literal does not hide a later "/*" on the row', () => {
   for (const code of ["r = /'/; /* a", 'r = /\\/\\//; /* a']) {
     const result = countedLines(diff({ path: 'a.js', hunks: [{ at: 5, deleted: [' * qty;', code, ' * b */'] }] }));
-    assert.deepEqual(counted(result), [], code);
+    assert.deepEqual(counted(result), [['a.js', [5, 6]]], code);
+    assert.deepEqual(dropped(result), [['a.js', 7, 'comment']], code);
   }
+});
+
+test('comments: a "/*" inside a regex literal in a hunk opens no block', () => {
+  // The regex row opens nothing, so the " * b */" row closes a block from before the hunk.
+  const result = countedLines(diff({ path: 'a.js', hunks: [{ at: 5, deleted: [' * old;', 'r = /[/*]/;', ' * b */'] }] }));
+  assert.deepEqual(counted(result), []);
+});
+
+test('comments: a known wrong guess: a division that reads as a regex hides a later "/*" on the row', () => {
+  // "/ 2; /" reads as a regex, so the "/*" after it opens no block, and " * b */" sweeps in the rows.
+  const result = countedLines(diff({ path: 'a.js', hunks: [{ at: 5, deleted: [' * qty;', 'y = x++ / 2; /* a', ' * b */'] }] }));
+  assert.deepEqual(counted(result), []);
 });

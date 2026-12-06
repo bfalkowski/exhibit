@@ -1028,26 +1028,37 @@ function earlierBlockEnd(texts) {
 }
 
 // Says whether a code row opens a block comment with "/*". As in blockStarts, a "/*" in quotes,
-// such as "s = '/*';", or after "//", such as "x = 1; // see /*", opens nothing.
-// A regex literal reads as code here, though blockStarts finds it. So a quote or "//" in one,
-// such as "r = /'/; /* a", hides a real "/*" after it on the row: a rare wrong guess.
+// such as "s = '/*';", or after "//", such as "x = 1; // see /*", opens nothing. A regex literal
+// is skipped too, found as blockStarts finds it (opensRegex and endOfRegex), so a quote or "//"
+// in one, such as "r = /'/; /* a", does not hide the real "/*" after it on the row. A division
+// that reads as a regex, such as "x++ / 2; /* a", is a rare wrong guess: it hides the "/*".
 // A row that starts with "*" opens no block here, so the code row " * rate /* a" is a rare wrong
 // guess: one row alone cannot tell it from the comment row " * Use /* to open.".
 function opensBlock(text) {
   const rest = text.trim();
   if (rest.startsWith('*')) return false;
+  // The code of this row so far, to tell a regex from a division.
+  let code = '';
   let quote = null;
   for (let i = 0; i < rest.length; i++) {
     const ch = rest[i];
     if (quote !== null) {
-      if (ch === '\\') i++;
+      code += ch;
+      if (ch === '\\') code += rest[++i] ?? '';
       else if (ch === quote) quote = null;
+      continue;
+    }
+    const regexEnd = ch === '/' && opensRegex(code) ? endOfRegex(rest, i) : -1;
+    if (regexEnd !== -1) {
+      code += rest.slice(i, regexEnd + 1);
+      i = regexEnd;
     } else if (rest.startsWith('//', i)) {
       return false;
     } else if (rest.startsWith('/*', i)) {
       return true;
-    } else if ('\'"`'.includes(ch)) {
-      quote = ch;
+    } else {
+      code += ch;
+      if ('\'"`'.includes(ch)) quote = ch;
     }
   }
   return false;
