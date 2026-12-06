@@ -202,10 +202,13 @@ export function withNewLinks(defect, rejected) {
   };
 }
 
-// Puts `line` in place of the first line for its defect, `old`. It writes a new file and renames
-// it over the old one, so a crash leaves the old file or the new one. When that line is no longer
-// `old`, someone changed the file during the run, so it writes nothing.
-async function replaceFirstLine(cwd, old, line) {
+/**
+ * Puts `line` in place of the first line for its defect, `old`. It writes a new file and renames
+ * it over the old one, so a crash leaves the old file or the new one. When that line is no longer
+ * `old`, someone changed the file during the run, so it writes nothing and throws a ToolError.
+ * The terminal flow and the review page (src/label-review.js) both write new links with it.
+ */
+export async function replaceFirstLine(cwd, old, line) {
   let text;
   try {
     text = await readFile(join(cwd, LABELS), 'utf8');

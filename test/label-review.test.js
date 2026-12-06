@@ -419,3 +419,98 @@ test('whatWentWrong skips fenced code blocks', () => {
   // Three backticks with a backtick later on the line are inline code, not a fence.
   assert.equal(what('```x``` broke the read.\n\nMore.'), 'x broke the read.');
 });
+
+// A labels line for the shop fixture, with `introducing` kept and `rejected` rejected.
+const shopLabel = (fixPr, introducing, rejected = []) => ({ id: `D-${String(fixPr).padStart(3, '0')}`, fix_pr: fixPr, introducing_prs: introducing, rejected_prs: rejected, code: `Code ${fixPr}`, category: 'arithmetic', would_have_caught: 'A test', labeled_by: 'person', szz_link_rejected: rejected.length > 0, known_at_review: null, labeled_at: '2026-11-01T10:00:00.000Z' });
+const writeLabels = (cwd, lines) => writeFileSync(labelsPath(cwd), lines.map((line) => JSON.stringify(line) + '\n').join(''));
+
+test('after the open defects, the page shows each labeled defect with a new link, with only its new links and its label', async (t) => {
+  const cwd = folderWithHistory(t);
+  // D-012 was labeled when SZZ linked it only to PR 1. SZZ now links it to PR 11 too. D-006 has no line.
+  writeLabels(cwd, [shopLabel(12, [1]), shopLabel(7, [2, 3])]);
+  const session = await createReviewSession({ cwd, now });
+  await session.ready();
+  const { items } = session.state();
+  assert.deepEqual(items.map((item) => [item.id, item.kind]), [['D-006', 'open'], ['D-012', 'relink']]);
+  const relink = items[1];
+  assert.equal(relink.ready, true);
+  assert.equal(relink.state, 'open');
+  assert.deepEqual(relink.links.map((link) => link.pr), [11]);
+  assert.deepEqual(relink.label, shopLabel(12, [1]));
+  assert.equal(items[0].label, null);
+  assert.deepEqual(session.summary().run, { shown: 0, labeled: 0, skipped: 0, open: 1, relinked: 0, new_links: 1 });
+});
+
+test('a save of the new links puts them into the same first line with withNewLinks, and counts it in relinked', async (t) => {
+  const cwd = folderWithHistory(t);
+  writeLabels(cwd, [shopLabel(12, [1]), shopLabel(7, [2, 3]), shopLabel(6, [1])]);
+  const session = await createReviewSession({ cwd, now });
+  await session.ready();
+  session.seen('D-012');
+  await session.answer('D-012', { action: 'save', rejected_prs: [11] });
+  const lines = readLabels(cwd);
+  // The same line in the same place: the new link is rejected, and the other fields stay.
+  assert.deepEqual(lines, [{ ...shopLabel(12, [1]), rejected_prs: [11], szz_link_rejected: true }, shopLabel(7, [2, 3]), shopLabel(6, [1])]);
+  assert.deepEqual(checkLabelLine(lines[0]), []);
+  assert.deepEqual(session.summary().run, { shown: 1, labeled: 0, skipped: 0, open: 0, relinked: 1, new_links: 0 });
+  assert.equal(session.state().items[0].state, 'saved');
+  assert.deepEqual(session.state().items[0].answer, { rejected_prs: [11] });
+});
+
+test('Back and a new answer for new links replace them, and a skip puts the line back as it was', async (t) => {
+  const cwd = folderWithHistory(t);
+  writeLabels(cwd, [shopLabel(12, [1]), shopLabel(7, [2, 3]), shopLabel(6, [1])]);
+  const before = readFileSync(labelsPath(cwd), 'utf8');
+  const session = await createReviewSession({ cwd, now });
+  await session.ready();
+  await session.answer('D-012', { action: 'save', rejected_prs: [11] });
+  await session.answer('D-012', { action: 'save', rejected_prs: [] });
+  assert.deepEqual(readLabels(cwd)[0], shopLabel(12, [1, 11]));
+  await session.answer('D-012', { action: 'later' });
+  assert.equal(readFileSync(labelsPath(cwd), 'utf8'), before);
+  // A skipped labeled defect is not in `skipped`: it stays in `new_links`, as in the terminal flow.
+  assert.deepEqual(session.summary().run, { shown: 1, labeled: 0, skipped: 0, open: 0, relinked: 0, new_links: 1 });
+  await session.answer('D-012', { action: 'skip' });
+  assert.equal(readFileSync(labelsPath(cwd), 'utf8'), before);
+});
+
+test('the category counts use the answered new links, so a kept new link counts', async (t) => {
+  const cwd = folderWithHistory(t);
+  // D-007 kept no link yet, so it does not count until its new link PR 2 is kept.
+  writeLabels(cwd, [shopLabel(12, [1, 11]), shopLabel(7, [], [3]), shopLabel(6, [1])]);
+  const session = await createReviewSession({ cwd, now });
+  await session.ready();
+  assert.deepEqual(session.summary().categories[0].counted, ['D-012', 'D-006']);
+  await session.answer('D-007', { action: 'save', rejected_prs: [] });
+  assert.deepEqual(session.summary().categories[0].counted, ['D-012', 'D-007', 'D-006']);
+});
+
+test('a new links answer that rejects a PR that is not a new link, or changes the label, writes nothing', async (t) => {
+  const cwd = folderWithHistory(t);
+  writeLabels(cwd, [shopLabel(12, [1]), shopLabel(7, [2, 3]), shopLabel(6, [1])]);
+  const before = readFileSync(labelsPath(cwd), 'utf8');
+  const session = await createReviewSession({ cwd, now });
+  await session.ready();
+  await assert.rejects(session.answer('D-012', { action: 'save', rejected_prs: [1] }), (error) => error instanceof ToolError && /PR 1 is not a new link of D-012/.test(error.message));
+  await assert.rejects(session.answer('D-012', { action: 'save', rejected_prs: '11' }), (error) => error instanceof ToolError && /rejected_prs must be a list/.test(error.message));
+  // Only the new links are answered: a code in the answer does not reach the line.
+  await session.answer('D-012', { action: 'save', rejected_prs: [], code: 'A new code', category: 'Other' });
+  assert.equal(readLabels(cwd)[0].code, 'Code 12');
+  assert.equal(readLabels(cwd)[0].category, 'arithmetic');
+  await session.answer('D-012', { action: 'skip' });
+  assert.equal(readFileSync(labelsPath(cwd), 'utf8'), before);
+  assert.equal(session.state().items[0].state, 'skipped');
+});
+
+test('when the first line changed outside the page, the new links are not written and the change stays', async (t) => {
+  const cwd = folderWithHistory(t);
+  writeLabels(cwd, [shopLabel(12, [1]), shopLabel(7, [2, 3]), shopLabel(6, [1])]);
+  const session = await createReviewSession({ cwd, now });
+  await session.ready();
+  writeLabels(cwd, [{ ...shopLabel(12, [1]), code: 'Edited by hand' }, shopLabel(7, [2, 3]), shopLabel(6, [1])]);
+  const edited = readFileSync(labelsPath(cwd), 'utf8');
+  await assert.rejects(session.answer('D-012', { action: 'save', rejected_prs: [] }), (error) => error instanceof ToolError && /the line for D-012 .* changed/.test(error.message));
+  assert.equal(readFileSync(labelsPath(cwd), 'utf8'), edited);
+  assert.equal(session.state().items[0].state, 'open');
+  assert.deepEqual(session.summary().run.relinked, 0);
+});
