@@ -6,7 +6,7 @@
 import { readFile, rename, appendFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { draftAgreement, draftAgreementText } from './draft-agreement.js';
-import { ANSWER_LIMITS, LABELS, checkLabelLine, labelLine, prepareDefect, readLabeling } from './labels.js';
+import { ANSWER_LIMITS, LABELS, checkLabelLine, labelLine, prepareDefect, readLabeling, replaceFirstLine, withNewLinks } from './labels.js';
 import { ToolError } from './tool-error.js';
 
 // The most blamed lines that the page shows for one link. history.jsonl has them all.
@@ -16,6 +16,8 @@ const WHAT_LENGTH = 300;
 // How many defects after the one on screen the page prepares ahead, so the next draft is ready
 // when the person gets there.
 const AHEAD = 2;
+// A labeled defect with new links needs no draft and no proposal, so it is ready at once.
+const NOTHING_TO_PREPARE = { drafted: null, draftError: null, draftStopped: null, review: null };
 
 /**
  * Starts a review of the open escaped defects in `cwd`. It reads the files at once. When one is
@@ -27,6 +29,11 @@ const AHEAD = 2;
  * page has not shown yet. Then it asks Claude again. `draft`, `issues` and `now` are as in
  * labelDefects.
  *
+ * After the open defects, the page shows each labeled defect with a new SZZ link (spec 8.4), as
+ * `kind: 'relink'`. It shows its label, which the person cannot change, and asks only to keep or
+ * reject each new link. Its save puts the answers into the defect's first line with withNewLinks,
+ * as the terminal flow does.
+ *
  * Returns { cwd, failed, ready, state, answer, seen, summary, idle }:
  * - `failed` rejects on a bug while preparing a defect. It never resolves.
  * - `ready()` resolves when the worker is idle: every defect needed now is prepared.
@@ -36,8 +43,10 @@ const AHEAD = 2;
  *   known_at_review. It has draft: 'replaced' when the person threw Claude's draft away. It has
  *   shown_draft, the draft that the page showed. A save of a draft that is not the current one is
  *   refused. A save adds a line to the labels file. Or it replaces the line that this page wrote
- *   for that defect before. A skip or a later takes that line out again. It throws a ToolError
- *   for an answer it cannot write.
+ *   for that defect before. A skip or a later takes that line out again. For a labeled defect
+ *   with new links, a save has only rejected_prs, the new links the person rejected. It puts the
+ *   answers into the first line, and a skip or a later puts the first line back as it was. It
+ *   throws a ToolError for an answer it cannot write.
  * - `seen(id)` records that the page shows defect `id` now. The summary counts it as shown, and
  *   the worker prepares it and the next defects.
  * - `summary()` is { run, drafts, draftsText, categories } (see below).
@@ -48,8 +57,14 @@ export async function createReviewSession({ cwd, draft, issues, now = () => new 
   const byNumber = new Map(history.map((line) => [line.number, line]));
   // prepared: the draft and the proposal, or null while they are not ready. askedWith: the
   // categories that the draft got. draftShown: the page showed the draft, so it stays.
-  const items = open.map((defect) => ({ defect, view: viewOf(defect, byNumber), prepared: null, askedWith: [], draftShown: false, state: 'open', line: null, saved: null, reply: null }));
-  const categories = () => [...new Set([...fileCategories, ...items.filter((item) => item.saved !== null).map((item) => item.saved.category)])];
+  const blank = () => ({ askedWith: [], draftShown: false, state: 'open', line: null, saved: null, reply: null });
+  const items = [
+    ...open.map((defect) => ({ ...blank(), kind: 'open', defect, view: viewOf(defect, byNumber), prepared: null })),
+    ...relink.map((defect) => ({ ...blank(), kind: 'relink', defect, view: viewOf(defect, byNumber), prepared: NOTHING_TO_PREPARE }))
+  ];
+  const openItems = items.filter((item) => item.kind === 'open');
+  const relinkItems = items.filter((item) => item.kind === 'relink');
+  const categories = () => [...new Set([...fileCategories, ...openItems.filter((item) => item.saved !== null).map((item) => item.saved.category)])];
 
   // The ids of the defects the page showed.
   const shown = new Set();
@@ -124,7 +139,7 @@ export async function createReviewSession({ cwd, draft, issues, now = () => new 
 
   function find(id) {
     const item = items.find((candidate) => candidate.defect.id === id);
-    if (item === undefined) throw new ToolError(`there is no open defect ${id} on this page.`);
+    if (item === undefined) throw new ToolError(`there is no defect ${id} on this page.`);
     return item;
   }
 
@@ -142,6 +157,7 @@ export async function createReviewSession({ cwd, draft, issues, now = () => new 
     if (!['save', 'skip', 'later'].includes(action)) throw new ToolError(`unknown action ${JSON.stringify(action)}. Use save, skip or later.`);
     // The person answers only a defect they see, so an answer counts it as shown too.
     shown.add(id);
+    if (item.kind === 'relink') return serial(() => answerLinks(item, action, body));
     return serial(async () => {
       if (action !== 'save') {
         if (item.line !== null) await removeLine(cwd, id, item.line);
@@ -164,16 +180,46 @@ export async function createReviewSession({ cwd, draft, issues, now = () => new 
     });
   }
 
+  // Writes the answer for the new links of a labeled defect. A save puts them into the defect's
+  // first line: the line as the file had it, or as this page wrote it before. A skip or a later
+  // puts the first line back as the file had it.
+  async function answerLinks(item, action, body) {
+    const { label } = item.defect;
+    if (action !== 'save') {
+      if (item.saved !== null) {
+        try {
+          await replaceFirstLine(cwd, item.saved, label);
+        } catch (error) {
+          if (!(error instanceof ToolError)) throw error;
+          throw new ToolError(`the line for ${item.defect.id} in ${LABELS} changed outside this page, so the page did not put it back as it was. Check the file, then run exhibit label --review again.`);
+        }
+      }
+      Object.assign(item, { saved: null, reply: null, state: action === 'skip' ? 'skipped' : 'later' });
+      return;
+    }
+    const rejected = body.rejected_prs ?? [];
+    if (!Array.isArray(rejected) || !rejected.every(Number.isInteger)) throw new ToolError('rejected_prs must be a list of PR numbers.');
+    const line = withNewLinks(item.defect, rejected);
+    const problems = checkLabelLine(line);
+    if (problems.length > 0) throw new ToolError(`the new links of ${item.defect.id} do not fit the labels schema, so they were not written: ${problems.join('; ')}`);
+    await replaceFirstLine(cwd, item.saved ?? label, line);
+    Object.assign(item, { saved: line, reply: { rejected_prs: rejected }, state: 'saved' });
+  }
+
   // run: { shown, labeled, skipped, open, relinked, new_links }, as the terminal flow counts them:
-  // `shown` counts the defects the page showed, `skipped` the defects left as skipped or for later,
-  // and `open` every defect on the page still with no line. The page does not ask about the new
-  // links of a labeled defect, so `relinked` is 0 and `new_links` counts those defects. With a drafter,
+  // `shown` counts the defects the page showed, of both kinds. `labeled`, `skipped` and `open`
+  // count only the defects with no line: `skipped` those left as skipped or for later, and `open`
+  // those still with no line. `relinked` counts the labeled defects whose new links the person
+  // answered, and `new_links` the labeled defects that still have a new link. With a drafter,
   // drafts: { run, file } and draftsText say how often the person kept Claude's draft (spec 9.11).
   // categories: categoryCounts of every line in the file.
   function summary() {
-    const saved = items.filter((item) => item.saved !== null).map((item) => item.saved);
-    const run = { shown: shown.size, labeled: saved.length, skipped: items.filter((item) => item.state === 'skipped' || item.state === 'later').length, open: items.length - saved.length, relinked: 0, new_links: relink.length };
-    const all = [...labels, ...saved];
+    const saved = openItems.filter((item) => item.saved !== null).map((item) => item.saved);
+    const relinked = relinkItems.filter((item) => item.saved !== null);
+    const run = { shown: shown.size, labeled: saved.length, skipped: openItems.filter((item) => item.state === 'skipped' || item.state === 'later').length, open: openItems.length - saved.length, relinked: relinked.length, new_links: relinkItems.length - relinked.length };
+    // The file as it is now: each first line with its new links answered, then the new lines.
+    const answered = new Map(relinked.map((item) => [item.defect.label, item.saved]));
+    const all = [...labels.map((line) => answered.get(line) ?? line), ...saved];
     const counts = { run, categories: categoryCounts(all) };
     if (draft === undefined) return counts;
     const drafts = { run: draftAgreement(saved), file: draftAgreement(all) };
@@ -185,6 +231,10 @@ export async function createReviewSession({ cwd, draft, issues, now = () => new 
       items: items.map((item) => ({
         id: item.defect.id,
         fix_pr: item.defect.fix_pr,
+        kind: item.kind,
+        // The first line of a labeled defect with new links, as the file had it. The page shows
+        // it, but the person cannot change it there.
+        label: item.kind === 'relink' ? item.defect.label : null,
         state: item.state,
         labeled_by: item.saved?.labeled_by ?? null,
         ...item.view,
@@ -228,13 +278,15 @@ function cleanReply(body) {
   };
 }
 
-// What the page shows about one defect, from its history line.
+// What the page shows about one defect, from its history line. `links` are only the links that
+// the page asks about: every link of an open defect, and only the new links of a labeled defect.
 function viewOf(defect, byNumber) {
   const { fix } = defect;
+  const asked = new Set(defect.introducing_prs);
   const prUrl = (pr) => byNumber.get(pr)?.url ?? fix.url.replace(/\/pull\/\d+$/, `/pull/${pr}`);
   return {
     fix: { number: fix.number, title: fix.title, url: fix.url, merged_at: fix.merged_at, what: whatWentWrong(fix), body: fix.body ?? '', blamed_commit: fix.szz.blamed_commit },
-    links: fix.szz.links.map((link) => ({
+    links: fix.szz.links.filter((link) => asked.has(link.pr)).map((link) => ({
       pr: link.pr,
       confidence: link.confidence,
       found_by: link.found_by ?? 'blame',

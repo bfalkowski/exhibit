@@ -27,6 +27,10 @@
   .badge.saved { background: var(--accept-bg); color: var(--accept); }
   .badge.skipped { background: var(--no-bg); color: var(--no); }
   .badge.later { background: var(--later-bg); color: var(--later); }
+  .badge.relink { background: var(--edit-bg); color: var(--edit); }
+  dl.kept { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+  dl.kept dt { color: var(--muted); }
+  dl.kept dd { margin: 0; }
   main { padding: 20px 28px 120px; max-width: 1000px; }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin-bottom: 16px; }
   section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
@@ -116,8 +120,10 @@
   <p><b>Not a bug / skip (3)</b>: the fix PR changed behavior on purpose, or is not a bug fix at all. Nothing is written, and the next run of <code>exhibit label</code> shows it again.</p>
   <p>A review finding that was left for a later ticket is a real bug, so label it, and set <b>Known at review</b> to yes. That makes it a deferral, which never counts as a policy miss.</p>
   <p><b>Later (D)</b>: you are not sure yet. Nothing is written, and you can come back to it.</p>
+  <h3>New links of a labeled defect</h3>
+  <p>After the defects with no label, the page shows each labeled defect that a later <code>exhibit history</code> run linked to a new PR. Keep or reject only the new links. The rest of the label stays as it is, so the page shows it but you cannot change it here. <b>Save the links (1)</b> puts the answers into the same line. <b>Skip (3)</b> and <b>Later (D)</b> leave the line as it was, and the next run asks again.</p>
   <h3>Keys</h3>
-  <p><kbd>1</kbd> Accept, <kbd>2</kbd> Edit, <kbd>3</kbd> Not a bug / skip, <kbd>D</kbd> Later, <kbd>←</kbd> <kbd>→</kbd> Back and Next, <kbd>K</kbd> keep every link, <kbd>R</kbd> reject every link, <kbd>?</kbd> this help. In a text field, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> accepts and <kbd>Esc</kbd> leaves the field.</p>
+  <p><kbd>1</kbd> Accept, or Save the links for a labeled defect, <kbd>2</kbd> Edit, <kbd>3</kbd> Not a bug / skip, or Skip, <kbd>D</kbd> Later, <kbd>←</kbd> <kbd>→</kbd> Back and Next, <kbd>K</kbd> keep every link, <kbd>R</kbd> reject every link, <kbd>?</kbd> this help. In a text field, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> accepts and <kbd>Esc</kbd> leaves the field.</p>
   <p>Each answer is saved to <code>.exhibit/labels.jsonl</code> at once. Back and a new answer replace it.</p>
   <button type="button" id="helpClose">Close</button>
 </aside>
@@ -156,6 +162,7 @@ function webLink(href, text) {
 const item = () => state.items.find((candidate) => candidate.id === current);
 const index = () => state.items.findIndex((candidate) => candidate.id === current);
 const unsaved = () => state.items.filter((candidate) => candidate.state !== 'saved');
+const isRelink = (entry) => entry.kind === 'relink';
 
 async function load() {
   const response = await fetch(API + 'state');
@@ -190,6 +197,11 @@ function formFor(entry) {
   const source = answer || draft || {};
   const decided = {};
   if (answer) for (const link of entry.links) decided[link.pr] = answer.rejected_prs.includes(link.pr) ? 'r' : 'k';
+  if (isRelink(entry)) {
+    const form = { links: decided, ready: true, filled: true };
+    forms.set(entry.id, form);
+    return form;
+  }
   const known = answer && answer.known_at_review !== undefined ? answer.known_at_review : entry.review ? entry.review.known_at_review : null;
   const form = { code: source.code || '', category: source.category || '', caught: answer ? answer.would_have_caught : '', links: decided, known, replaced: Boolean(answer && answer.draft === 'replaced'), ready: entry.ready, filled: entry.ready };
   forms.set(entry.id, form);
@@ -204,6 +216,13 @@ function render() {
   main.replaceChildren();
   const entry = item();
   document.getElementById('actions').hidden = showSummary || !entry;
+  if (entry) {
+    // A labeled defect with new links has no label fields, so it has no Edit, and a skip only
+    // leaves its line as it was.
+    document.getElementById('accept').firstChild.textContent = isRelink(entry) ? 'Save the links ' : 'Accept ';
+    document.getElementById('edit').hidden = isRelink(entry);
+    document.getElementById('skip').firstChild.textContent = isRelink(entry) ? 'Skip ' : 'Not a bug / skip ';
+  }
   if (showSummary || !entry) {
     main.append(summaryView());
     return;
@@ -213,24 +232,34 @@ function render() {
     told = entry.id;
     post('seen', { id: entry.id }).catch(() => { if (told === entry.id) told = null; });
   }
-  main.append(fixView(entry), linksView(entry), labelView(entry));
+  main.append(fixView(entry), linksView(entry), isRelink(entry) ? keptLabelView(entry) : labelView(entry));
   if (!entry.ready && poll === null) poll = setTimeout(() => { poll = null; load(); }, 1000);
 }
 
 function renderList() {
   const list = document.getElementById('list');
   list.replaceChildren(...state.items.map((entry) => {
-    const word = entry.state === 'saved' ? (entry.labeled_by === 'claude_draft_confirmed' ? 'accepted' : entry.labeled_by === 'claude_draft_edited' ? 'edited' : 'saved') : entry.state === 'skipped' ? 'skipped' : entry.state;
+    const word = badgeWord(entry);
     return el('li', {}, el('button', { type: 'button', class: entry.id === current && !showSummary ? 'current' : '', onclick: () => go(entry.id) },
-      el('span', { class: 'nid', text: entry.id }), el('span', { class: 'ntitle', text: entry.fix.title }), el('span', { class: `badge ${entry.state}`, text: word })));
+      el('span', { class: 'nid', text: entry.id }), el('span', { class: 'ntitle', text: entry.fix.title }), el('span', { class: `badge ${isRelink(entry) && entry.state === 'open' ? 'relink' : entry.state}`, text: word })));
   }));
+}
+
+// The word in the side list for one defect's state.
+function badgeWord(entry) {
+  if (isRelink(entry) && entry.state === 'open') return 'new links';
+  if (isRelink(entry) && entry.state === 'saved') return 'links saved';
+  if (entry.state !== 'saved') return entry.state;
+  return { claude_draft_confirmed: 'accepted', claude_draft_edited: 'edited' }[entry.labeled_by] || 'saved';
 }
 
 function fixView(entry) {
   const { fix } = entry;
-  const status = entry.state === 'saved' ? el('p', { class: 'saved-note', text: 'Saved in labels.jsonl. A new answer replaces it.' })
-    : entry.state === 'skipped' ? el('p', { class: 'meta', text: 'Skipped: nothing is written for it.' })
-    : entry.state === 'later' ? el('p', { class: 'meta', text: 'Left for later: nothing is written for it yet.' }) : null;
+  const relink = isRelink(entry);
+  const status = entry.state === 'saved' ? el('p', { class: 'saved-note', text: relink ? 'The links are saved in its line in labels.jsonl. A new answer replaces them.' : 'Saved in labels.jsonl. A new answer replaces it.' })
+    : entry.state === 'skipped' ? el('p', { class: 'meta', text: relink ? 'Skipped: its line stays as it was.' : 'Skipped: nothing is written for it.' })
+    : entry.state === 'later' ? el('p', { class: 'meta', text: relink ? 'Left for later: its line stays as it was.' : 'Left for later: nothing is written for it yet.' })
+    : relink ? el('p', { class: 'meta', text: 'Labeled already. A later exhibit history run linked it to a PR that its label neither keeps nor rejects.' }) : null;
   return el('section', {},
     el('h2', { text: `${entry.id}, ${index() + 1} of ${state.items.length}` }),
     el('p', { class: 'fixtitle' }, 'Fix PR ', webLink(fix.url, `#${fix.number}`), `: ${fix.title}`),
@@ -244,8 +273,8 @@ function linksView(entry) {
   const form = formFor(entry);
   const set = (pr, choice) => { form.links[pr] = choice; render(); };
   const section = el('section', {},
-    el('h2', { text: 'Links: which earlier PR brought this bug?' }),
-    el('p', { class: 'meta', text: 'SZZ guessed these PRs. Keep a link when that PR really brought the bug, and reject it when SZZ guessed wrong.' }),
+    el('h2', { text: isRelink(entry) ? 'New links: did these earlier PRs bring this bug too?' : 'Links: which earlier PR brought this bug?' }),
+    el('p', { class: 'meta', text: isRelink(entry) ? 'SZZ guessed these PRs after the defect was labeled. Keep a link when that PR really brought the bug, and reject it when SZZ guessed wrong. The page asks only about these new links.' : 'SZZ guessed these PRs. Keep a link when that PR really brought the bug, and reject it when SZZ guessed wrong.' }),
     entry.links.length > 1 ? el('div', { class: 'bulk' },
       el('button', { type: 'button', onclick: () => bulk('k') }, 'Keep all ', el('kbd', { text: 'K' })),
       el('button', { type: 'button', onclick: () => bulk('r') }, 'Reject all ', el('kbd', { text: 'R' }))) : null);
@@ -336,11 +365,30 @@ function labelView(entry) {
   return section;
 }
 
+// The label of a labeled defect with new links, as its line has it. The person cannot change it
+// here: the page asks only about the new links.
+function keptLabelView(entry) {
+  const { label } = entry;
+  const prs = (list) => (list && list.length > 0 ? list.map((pr) => `PR ${pr}`).join(', ') : 'none');
+  const known = { true: 'yes, a deferral', false: 'no', null: 'unknown' }[String(label.known_at_review ?? null)];
+  const row = (term, text) => [el('dt', { text: term }), el('dd', { text })];
+  return el('section', {},
+    el('h2', { text: 'The label' }),
+    el('p', { class: 'meta', text: 'This label stays as it is. Only the answers for the new links go into its line.' }),
+    el('dl', { class: 'kept' },
+      row('What went wrong', label.code), row('Category', label.category), row('Would have caught it', label.would_have_caught),
+      row('Known at review', known), row('Links kept', prs(label.introducing_prs)), row('Links rejected', prs(label.rejected_prs))),
+    el('p', { class: 'error', id: 'error', hidden: true }));
+}
+
 function summaryView() {
   const { summary } = state;
   const { run } = summary;
   const section = el('section', {}, el('h2', { text: 'Summary' }));
-  section.append(el('p', { text: `This run: ${run.labeled} labeled, ${run.skipped} skipped or left for later, ${run.open} of ${state.items.length} still with no label.` }));
+  const relinks = state.items.filter(isRelink);
+  const opens = state.items.filter((entry) => !isRelink(entry));
+  if (opens.length > 0) section.append(el('p', { text: `This run: ${run.labeled} labeled, ${run.skipped} skipped or left for later, ${run.open} of ${opens.length} still with no label.` }));
+  if (relinks.length > 0) section.append(el('p', { text: `New links: answered for ${run.relinked} labeled ${run.relinked === 1 ? 'defect' : 'defects'}, ${run.new_links} of ${relinks.length} still with new links.` }));
   if (summary.draftsText) for (const text of summary.draftsText) section.append(el('p', { class: 'meta', text }));
   const ready = summary.categories.filter((row) => row.rule === 'ready');
   section.append(el('p', { text: ready.length === 0 ? 'No category has two labeled defects from two PRs yet, so none can become a rule.' : `${ready.length} ${ready.length === 1 ? 'category has' : 'categories have'} two or more labeled defects from two or more PRs, so ${ready.length === 1 ? 'it' : 'they'} can become a rule with exhibit policy suggest.` }));
@@ -350,7 +398,7 @@ function summaryView() {
       el('td', { text: row.category }), el('td', { text: `${row.defects.length}: ${row.defects.join(', ')}` }), el('td', { text: String(row.counted.length) }),
       el('td', { text: row.prs.join(', ') }), el('td', { class: row.rule === 'ready' ? 'ready' : '', text: row.rule === 'ready' ? 'can become a rule' : row.rule }))))));
   const left = unsaved();
-  if (left.length > 0) section.append(el('p', {}, `${left.length} still ${left.length === 1 ? 'has' : 'have'} no label: `, ...left.map((entry, i) => [i > 0 ? ', ' : '', el('a', { href: '#' + entry.id, onclick: (event) => { event.preventDefault(); go(entry.id); }, text: entry.id })])));
+  if (left.length > 0) section.append(el('p', {}, `${left.length} still ${left.length === 1 ? 'needs' : 'need'} an answer: `, ...left.map((entry, i) => [i > 0 ? ', ' : '', el('a', { href: '#' + entry.id, onclick: (event) => { event.preventDefault(); go(entry.id); }, text: entry.id })])));
   const done = el('button', { type: 'button', class: 'accept', onclick: finish, text: 'Finish: stop the page and print the summary in the terminal' });
   section.append(el('p', {}, done), el('p', { class: 'meta', id: 'finished', hidden: true, text: 'The page is stopped. Every label is in .exhibit/labels.jsonl. You can close this tab.' }));
   return section;
@@ -408,16 +456,21 @@ async function act(action) {
     const open = entry.links.filter((link) => form.links[link.pr] === undefined);
     if (!entry.ready) return showError('Claude is still drafting this defect. Wait a moment.');
     if (open.length > 0) return showError(`Keep or reject each link first: PR ${open.map((link) => link.pr).join(', PR ')}.`);
-    if (form.code.trim() === '') return showError('Type what went wrong.');
-    if (form.category.trim() === '') return showError('Pick a category, or type a new one.');
-    if (form.caught.trim() === '') return showError('Type the evidence that would have caught it.');
-    Object.assign(body, {
-      code: form.code, category: form.category, would_have_caught: form.caught,
-      rejected_prs: entry.links.filter((link) => form.links[link.pr] === 'r').map((link) => link.pr),
-      known_at_review: form.known, ...(form.replaced ? { draft: 'replaced' } : {}),
-      // The server saves this draft as claude_draft, and refuses the save when Claude drafted again.
-      shown_draft: entry.draft
-    });
+    const rejected = entry.links.filter((link) => form.links[link.pr] === 'r').map((link) => link.pr);
+    // A labeled defect with new links sends only the new links it rejects.
+    if (isRelink(entry)) body.rejected_prs = rejected;
+    else {
+      if (form.code.trim() === '') return showError('Type what went wrong.');
+      if (form.category.trim() === '') return showError('Pick a category, or type a new one.');
+      if (form.caught.trim() === '') return showError('Type the evidence that would have caught it.');
+      Object.assign(body, {
+        code: form.code, category: form.category, would_have_caught: form.caught,
+        rejected_prs: rejected,
+        known_at_review: form.known, ...(form.replaced ? { draft: 'replaced' } : {}),
+        // The server saves this draft as claude_draft, and refuses the save when Claude drafted again.
+        shown_draft: entry.draft
+      });
+    }
   }
   try {
     state = await post('answer', body);
