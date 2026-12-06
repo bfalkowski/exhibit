@@ -53,6 +53,7 @@ export function parsePolicy(text, path = DEFAULT_POLICY) {
   const problems = schemaProblems(schema, policy);
   if (problems.length > 0) throw new ToolError(problems.map((problem) => describe(problem, path)).join('\n'));
   checkJira(policy.settings ?? {}, path);
+  checkProjectFolders(policy.settings ?? {}, path);
   return withDefaults(policy);
 }
 
@@ -133,6 +134,20 @@ function checkSignals(signals, file) {
     if (type === 'pr' && first < i) throw new ToolError(`${at} is "${signal}", the same as settings.fix_signals[${first}]. Name each PR once.`);
     if (type === 'tracker' && !TRACKERS.includes(value)) throw new ToolError(`${at} is "${signal}". A tracker: signal names a tracker Exhibit knows: ${TRACKERS.map((name) => `tracker:${name}`).join(', ')}.`);
   });
+}
+
+// Each key of settings.mutation_python_by_project is a Python project's folder as Exhibit names it
+// (spec 9.5): a path from the root of the repo, such as apps/api, or . for the root itself. A key
+// in another form, such as apps/api/ or ./apps/api, would never match a project, so its project
+// would run the default command with no warning.
+const PROJECT_FOLDER = /^(\.|(?!\.\.?(\/|$))[^/]+(\/(?!\.\.?(\/|$))[^/]+)*)$/u;
+
+function checkProjectFolders(settings, file) {
+  for (const folder of Object.keys(settings.mutation_python_by_project ?? {})) {
+    if (!PROJECT_FOLDER.test(folder)) {
+      throw new ToolError(`${file} settings.mutation_python_by_project has the folder "${folder}". Name a project's folder as it is from the root of the repo, such as apps/api, or . for the root itself.`);
+    }
+  }
 }
 
 // The tracker:jira signal needs settings.jira.site, and the "where found" field needs the values
