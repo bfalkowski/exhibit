@@ -358,7 +358,11 @@ test('each Python project runs its own command from mutation_python_by_project, 
     'py/shop/inside.py': NEW_CODE, 'scripts/c.py': 'C = 1\n',
     'a-b-2/pyproject.toml': project, 'a-b-2/z.py': 'Z = 1\n',
     'a-b/pyproject.toml': project, 'a-b/y.py': 'Y = 1\n',
-    'a/b/pyproject.toml': project, 'a/b/x.py': 'X = 1\n'
+    'a/b/pyproject.toml': project, 'a/b/x.py': 'X = 1\n',
+    // Folders named like a property that every JavaScript object has. With no key, they use
+    // mutation_python too, not the property's value.
+    'constructor/pyproject.toml': project, 'constructor/w.py': 'W = 1\n',
+    '__proto__/pyproject.toml': project, '__proto__/v.py': 'V = 1\n'
   } } });
   const settings = { mutation_python: 'default-python', mutation_python_by_project: { py: 'py-python', '.': 'root-python', 'not/a/project': 'unused-python' } };
   const context = { cwd: fixture.repo, base: fixture.sha('start'), head: fixture.sha('change'), settings, env: gitEnv(fixture.home) };
@@ -369,6 +373,8 @@ test('each Python project runs its own command from mutation_python_by_project, 
     'a-b-2': { python: 'default-python', log: 'mutmut-a-b-2.log' },
     'a-b': { python: 'default-python', log: 'mutmut-a-b.log' },
     'a/b': { python: 'default-python', log: 'mutmut-a-b-3.log' },
+    constructor: { python: 'default-python', log: 'mutmut-constructor.log' },
+    ['__proto__']: { python: 'default-python', log: 'mutmut-__proto__.log' },
     py: { python: 'py-python', log: 'mutmut-py.log' },
     '': { python: 'root-python', log: 'mutmut.log' }
   });
@@ -377,7 +383,7 @@ test('each Python project runs its own command from mutation_python_by_project, 
   // Without mutation_python_by_project, every project uses mutation_python.
   const plain = [];
   await mutationCollector({ runMutmut: fakeMutmut(plain, { mutants: [], complete: true, timedOut: false, code: 0 }) })({ params: { min: 0 } }, { ...context, settings: { mutation_python: 'default-python' } });
-  assert.deepEqual(plain.map((call) => call.python), Array(5).fill('default-python'));
+  assert.deepEqual(plain.map((call) => call.python), Array(7).fill('default-python'));
 });
 
 test('when the command of a project fails, the gap names the command and the key that sets it for that project', async (t) => {

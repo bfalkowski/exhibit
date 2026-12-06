@@ -320,8 +320,10 @@ async function mutmutRun({ root, settings, budgetSeconds, outDir, env, mutated, 
 // breaks in another folder.
 function pythonCommand(settings, project) {
   const key = project === '' ? '.' : project;
-  const command = settings.mutation_python_by_project?.[key];
-  if (command !== undefined) return { python: command, setting: `settings.mutation_python_by_project["${key}"]` };
+  // Only the policy's own keys count: a folder named constructor or __proto__ must not get the
+  // value that every JavaScript object has under that name.
+  const commands = settings.mutation_python_by_project ?? {};
+  if (Object.hasOwn(commands, key)) return { python: commands[key], setting: `settings.mutation_python_by_project["${key}"]` };
   return { python: settings.mutation_python ?? DEFAULT_MUTATION_PYTHON, setting: 'settings.mutation_python' };
 }
 
