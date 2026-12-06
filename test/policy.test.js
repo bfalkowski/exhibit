@@ -142,6 +142,17 @@ test('readPolicy reads the storage settings, and refuses a storage that is not d
   await refuses(t, 'settings:\n  data_branch: "-x"\n', /^evidence\.yml settings\.data_branch does not match/);
 });
 
+test('readPolicy reads a mutation_python for each Python project, and refuses a folder name that names no project', async (t) => {
+  const policy = await readPolicy(folderWith(t, 'settings:\n  mutation_python: python3\n  mutation_python_by_project:\n    .: uv run python\n    apps/api: uv run --extra dev python\n'));
+  assert.deepEqual(policy.settings.mutation_python_by_project, { '.': 'uv run python', 'apps/api': 'uv run --extra dev python' });
+  await refuses(t, 'settings:\n  mutation_python_by_project:\n    apps/api: ""\n', /^evidence\.yml settings\.mutation_python_by_project\.apps\/api /);
+  await refuses(t, 'settings:\n  mutation_python_by_project:\n    apps/api: [python3]\n', /settings\.mutation_python_by_project\.apps\/api must be string/);
+  for (const folder of ['apps/api/', '/apps/api', './apps/api', 'apps/../api', 'apps//api', '..', '']) {
+    await refuses(t, `settings:\n  mutation_python_by_project:\n    "${folder}": python3\n`,
+      new RegExp(`^evidence\\.yml settings\\.mutation_python_by_project has the folder "${folder.replaceAll('.', '\\.')}"\\. Name a project's folder as it is from the root of the repo, such as apps/api, or \\. for the root itself\\.$`));
+  }
+});
+
 // The fix_signals tests below came from readFixSignals, which readPolicy replaces.
 // Their messages are the same.
 

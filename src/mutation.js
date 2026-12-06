@@ -268,22 +268,23 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
 // whether its run is complete.
 //
 // mutmut runs once in each Python project (pythonProjects), with the project's Python
-// (settings.mutation_python). It finds the tests itself, from the project's pytest and mutmut
-// config, and runs each mutant only against the tests that ran its function. Each project's run
-// has the whole budget.
+// (pythonCommand). It finds the tests itself, from the project's pytest and mutmut config, and
+// runs each mutant only against the tests that ran its function. Each project's run has the whole
+// budget.
 async function mutmutRun({ root, settings, budgetSeconds, outDir, env, mutated, files, runMutmut }) {
-  const python = settings.mutation_python ?? DEFAULT_MUTATION_PYTHON;
   const mutants = [];
   const runs = [];
+  const logs = new Set();
   for (const [project, projectFiles] of await pythonProjects(root, files)) {
-    const log = project === '' ? 'mutmut.log' : `mutmut-${project.replaceAll('/', '-')}.log`;
+    const log = mutmutLog(project, logs);
     const output = `${MUTATION_DIR}/${log}`;
     const where = project === '' ? 'the root of the repo' : project;
+    const { python, setting } = pythonCommand(settings, project);
     const outcome = await runMutmut({ root, project, files: projectFiles, python, budgetSeconds, logFile: join(outDir, log), env });
     const details = { output, mutated, project: project === '' ? '.' : project };
     if (outcome.error) {
       return fixed('error', { ...details, reason: outcome.error },
-        `${outcome.error} Install it in settings.mutation_setup, or set settings.mutation_python to a command that starts the project's Python with it, such as "uv run --with mutmut==${MUTMUT_VERSION} python". Then run exhibit check again.`);
+        `${outcome.error} Install it in settings.mutation_setup, or set ${setting} to a command that starts the project's Python with it, such as "uv run --with mutmut==${MUTMUT_VERSION} python". Then run exhibit check again.`);
     }
     if (outcome.leftOut) {
       const leftOut = outcome.leftOut.map((path) => (project === '' ? path : `${project}/${path}`));
@@ -292,8 +293,11 @@ async function mutmutRun({ root, settings, budgetSeconds, outDir, env, mutated, 
     }
     if (!outcome.complete && !outcome.timedOut) {
       const why = outcome.code === null ? `was stopped by the signal ${outcome.signal}` : `exited with code ${outcome.code}`;
+      const own = setting === 'settings.mutation_python'
+        ? ` A project that needs a command of its own gets it in settings.mutation_python_by_project["${details.project}"].`
+        : '';
       return fixed('error', { ...details, reason: `mutmut ${why} before it finished.` },
-        `mutmut ${why} in ${where} before it had tested every mutant, so Exhibit has no catch rate. A failing test on the head stops it, and so does a Python without the project's packages, or a settings.mutation_python ("${python}") that does not start Python. Read ${output}, fix the cause, and run exhibit check again.`);
+        `mutmut ${why} in ${where} before it had tested every mutant, so Exhibit has no catch rate. A failing test on the head stops it, and so does a Python without the project's packages, or a ${setting} ("${python}") that does not start Python in ${where}.${own} Read ${output}, fix the cause, and run exhibit check again.`);
     }
     // Each mutant gets the text of its line, as a Stryker mutant does, so a mark of an equivalent
     // mutant can find it again (spec 9.5).
@@ -307,6 +311,30 @@ async function mutmutRun({ root, settings, budgetSeconds, outDir, env, mutated, 
     runs.push({ project: details.project, output, complete: outcome.complete });
   }
   return { mutants, complete: runs.every((run) => run.complete), mutmut: runs };
+}
+
+// The command that starts the Python of `project` ('' for the root), and the setting it came
+// from, for the gap to name: the project's own key in settings.mutation_python_by_project ('.' for
+// the root), or else settings.mutation_python, or else python3. One command does not fit every
+// project: a command that sets PYTHONPATH from $PWD, or picks an extra of one pyproject.toml,
+// breaks in another folder.
+function pythonCommand(settings, project) {
+  const key = project === '' ? '.' : project;
+  const own = settings.mutation_python_by_project?.[key];
+  if (own !== undefined) return { python: own, setting: `settings.mutation_python_by_project["${key}"]` };
+  return { python: settings.mutation_python ?? DEFAULT_MUTATION_PYTHON, setting: 'settings.mutation_python' };
+}
+
+// The name of a project's mutmut log: mutmut.log for the root, and mutmut-FOLDER.log for another
+// project, with each / in the folder as -. Two folders can give the same name, such as a/b and
+// a-b. So when `used` already has the name, the log gets the first number from 2 up that makes it
+// new, such as mutmut-a-b-2.log, and one run never writes over the log of another.
+function mutmutLog(project, used) {
+  const stem = project === '' ? 'mutmut' : `mutmut-${project.replaceAll('/', '-')}`;
+  let log = `${stem}.log`;
+  for (let n = 2; used.has(log); n += 1) log = `${stem}-${n}.log`;
+  used.add(log);
+  return log;
 }
 
 // Why Stryker stopped in its coverage run: { failed } with the tests that failed there, or
