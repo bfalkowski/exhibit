@@ -194,23 +194,45 @@ export function whatWentWrong(fix) {
 // A markdown heading: one to six # marks, then a space or the end of the line. "#148" is not one.
 const HEADING = /^#{1,6}(?:\s|$)/;
 
+// A list or quote mark at the start of a line.
+const LIST_MARK = /^(?:[-*>]|\d+\.)\s+/;
+
+// A code fence: three or more backticks or tildes. A backtick fence has no backtick after it.
+const FENCE = /^(?:`{3,}(?!.*`)|~{3,})/;
+
 // The body as blocks in order: each heading line on its own ({ heading: true, text }), and each
 // run of other lines up to a blank line or a heading as one paragraph ({ heading: false, text }),
-// with the list and quote marks at the start of each line taken off.
+// with the list and quote marks at the start of each line taken off. A fenced code block is left
+// out, from its opening fence to a closing fence of the same mark that is at least as long, or to
+// the end of the body. So code is never a paragraph and a "# comment" in it is never a heading.
 function bodyBlocks(body) {
   const blocks = [];
   let lines = [];
+  let fence = null;
   const flush = () => {
     if (lines.length > 0) blocks.push({ heading: false, text: lines.join(' ') });
     lines = [];
   };
   for (const raw of body.split(/\r?\n/)) {
     const line = raw.trim();
+    // A list or quote mark comes off first, so a fence inside a list item counts too.
+    const text = line.replace(LIST_MARK, '');
+    if (fence !== null) {
+      const close = text.match(/^(`+|~+)$/);
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+      continue;
+    }
+    const open = text.match(FENCE);
+    if (open) {
+      flush();
+      fence = open[0];
+      continue;
+    }
     if (line === '' || HEADING.test(line)) {
       flush();
       if (line !== '') blocks.push({ heading: true, text: line });
     } else {
-      lines.push(line.replace(/^(?:[-*>]|\d+\.)\s+/, ''));
+      lines.push(text);
     }
   }
   flush();
