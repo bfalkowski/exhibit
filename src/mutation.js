@@ -37,7 +37,9 @@ const REPORTER = fileURLToPath(new URL('./stryker-reporter.js', import.meta.url)
 // counts as killed. A mutant that no test reaches counts as survived, and is listed apart. A
 // mutant that does not compile or breaks the code at load is not a valid mutant, so it does not
 // count. Neither does one that Stryker ignored.
-const COUNTED = { Killed: 'killed', Timeout: 'timeout', Survived: 'survived', NoCoverage: 'no_coverage', CompileError: 'not_valid', RuntimeError: 'not_valid', Ignored: 'ignored' };
+// TestRunnerCrash is not Stryker's: it is a mutmut mutant whose test run crashed mutmut's test
+// runner (src/mutmut.js). It counts as survived, so a crash never raises the catch rate.
+const COUNTED = { Killed: 'killed', Timeout: 'timeout', Survived: 'survived', TestRunnerCrash: 'survived', NoCoverage: 'no_coverage', CompileError: 'not_valid', RuntimeError: 'not_valid', Ignored: 'ignored' };
 
 // The mutation collector (spec 8.1 and 9.5). It runs Stryker on the lines that the change added or
 // changed, on the head commit, and gives the catch rate: killed mutants divided by killed plus
@@ -423,6 +425,7 @@ export function judge(runResult, min, marks = []) {
     survivors: listed(mutants, 'Survived'),
     no_coverage_mutants: listed(mutants, 'NoCoverage'),
     timeout_mutants: listed(mutants, 'Timeout'),
+    test_runner_crash_mutants: listed(mutants, 'TestRunnerCrash'),
     equivalent_mutants: equivalent
   };
   const { n, killed, timeout } = tally;
@@ -435,7 +438,9 @@ export function judge(runResult, min, marks = []) {
   const rate = (killed + timeout) / n;
   const { low, high } = clopperPearson(killed + timeout, n);
   const shown = `${n - killed - timeout} of ${n} mutants on the changed lines survived, so the catch rate is ${fixedRate(rate)}, with the 95% interval ${fixedRate(low)} to ${fixedRate(high)}.${partial}`;
-  const survivorsHelp = 'For each surviving mutant listed in summary.md, add a test that fails on the mutant and passes on the code. A survivor that cannot change what the code does (an equivalent mutant) needs a person to judge it: a person can mark it under equivalent_mutants in the policy, and later runs on the same code then leave it out (spec 9.5).';
+  const crashes = details.test_runner_crash_mutants.length;
+  const crashHelp = crashes === 0 ? '' : ` mutmut's test runner crashed on ${crashes} of the mutants that survived, and summary.md lists them apart. Read the mutmut log named in details.mutmut, fix the cause, and run exhibit check again.`;
+  const survivorsHelp = `For each surviving mutant listed in summary.md, add a test that fails on the mutant and passes on the code. A survivor that cannot change what the code does (an equivalent mutant) needs a person to judge it: a person can mark it under equivalent_mutants in the policy, and later runs on the same code then leave it out (spec 9.5).${crashHelp}`;
   if (complete ? rate >= min : low >= min) return { status: 'met', details };
   if (complete || high < min) {
     return { status: 'failed', details, how_to_fix: `${shown} The policy's min is ${min}. ${survivorsHelp}` };
@@ -836,6 +841,7 @@ function describeCounts(details) {
   show('Survived, though a test ran the line', details.survivors);
   show('Survived, because no test ran the line', details.no_coverage_mutants);
   show('Killed by a timeout, so check that the mutant really makes the tests hang', details.timeout_mutants);
+  show('Counted as survived, because mutmut\'s test runner crashed on them, so read the mutmut log', details.test_runner_crash_mutants);
   show('Marked as equivalent, so they do not count', details.equivalent_mutants);
   return lines.join('\n');
 }
