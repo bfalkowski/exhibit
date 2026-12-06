@@ -1038,7 +1038,7 @@ function earlierBlockEnd(texts) {
 function opensBlock(text) {
   const rest = text.trim();
   if (rest.startsWith('*')) return false;
-  // The code of this row so far, to tell a regex from a division.
+  // The text of this row so far, strings and regexes included, to tell a regex from a division.
   let code = '';
   let quote = null;
   for (let i = 0; i < rest.length; i++) {

@@ -876,7 +876,8 @@ test('comments: a "/*" inside a regex literal in a hunk opens no block', () => {
 });
 
 test('comments: a known wrong guess: a division that reads as a regex hides a later "/*" on the row', () => {
-  // "/ 2; /" reads as a regex, so the "/*" after it opens no block, and " * b */" sweeps in the rows.
+  // "/ 2; /" reads as a regex, so the "/*" after it opens no block. Then " * b */" closes a block from
+  // before the hunk, and the two rows above it read as comments.
   const result = countedLines(diff({ path: 'a.js', hunks: [{ at: 5, deleted: [' * qty;', 'y = x++ / 2; /* a', ' * b */'] }] }));
   assert.deepEqual(counted(result), []);
 });
