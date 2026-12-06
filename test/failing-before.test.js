@@ -8,7 +8,7 @@ import { buildExhibit } from '../src/check.js';
 import { check } from '../src/commands/check.js';
 import { checkExhibit } from '../src/exhibit-schema.js';
 import { isTestPath } from '../src/failing-before.js';
-import { NothingLoaded, TestRunError, TimedOut } from '../src/test-runs.js';
+import { NothingLoaded, TestResults, TestRunError, TimedOut } from '../src/test-runs.js';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
 
 dropGitEnv();
@@ -16,6 +16,14 @@ dropGitEnv();
 // Node 20's JUnit reporter writes no file for a test, so a test's name starts with its file only
 // on later Node versions. This accepts both.
 const NAME = (file, name) => new RegExp(`^(${file.replace(/[.]/g, '\\.')} > )?test > ${name}$`);
+
+// Test results made by hand, as one run gives them. `withFile` names the tests whose JUnit test
+// case gave a file: by default all of them, as from Node 22 on. Node 20 gives none.
+const results = (entries, withFile = entries.map(([name]) => name)) => {
+  const tests = new TestResults(entries);
+  for (const name of withFile) tests.withFile.add(name);
+  return tests;
+};
 
 const NODE_TESTS = `"${process.execPath}" --test --test-reporter=junit --test-reporter-destination=.exhibit/junit.xml test/*.test.js`;
 // A step that runs before the tests and stops the command when a test imports a file that is not
@@ -257,7 +265,7 @@ test('with no file in the names, a PR test that has no result counts as not load
   const policy = { settings: { fix_signals: ['branch:fix/'], test_command: 'x', test_results: 'r.xml' }, kinds: {}, default: { risk: 'low', needs: ['failing-before'] } };
   const runTests = async () => ({
     base: new Map([['test > old', 'passed']]),
-    head: new Map([['test > old', 'passed'], ['test > ran', 'passed'], ['test > absent', 'passed']])
+    head: results([['test > old', 'passed'], ['test > ran', 'passed'], ['test > absent', 'passed']], [])
   });
   const build = (overlay) => buildExhibit({
     policy, policyFile: { path: 'evidence.yml', sha256: null }, files: ['a.test.js', 'b.test.js'], pr: { title: '', labels: [], branch: 'fix/x' },
@@ -306,7 +314,7 @@ test('when nothing loads on the base with the PR\'s tests, only the PR\'s tests 
   const policy = { settings: { fix_signals: ['branch:fix/'], test_command: 'x', test_results: 'r.xml' }, kinds: {}, default: { risk: 'low', needs: ['failing-before'] } };
   const runTests = async () => ({
     base: new Map([['old.test.js > a', 'passed'], ['test > b', 'passed']]),
-    head: new Map([['old.test.js > a', 'passed'], ['test > b', 'passed'], ['new.test.js > c', 'passed'], ['new.test.js > d', 'failed'], ['test > e', 'passed']])
+    head: results([['old.test.js > a', 'passed'], ['test > b', 'passed'], ['new.test.js > c', 'passed'], ['new.test.js > d', 'failed'], ['test > e', 'passed']], ['old.test.js > a', 'new.test.js > c', 'new.test.js > d'])
   });
   const runBaseWithPrTests = async () => new NothingLoaded('the test command failed on the base with the PR\'s test files (exit code 2) and wrote no JUnit file at r.xml');
   const exhibit = await buildExhibit({
@@ -351,6 +359,25 @@ test('a test the PR did not change that fails only on the base with the PR\'s te
   assertNoWorktreeLeft(fixture);
 });
 
+// The same case in a file that is not named like a test, as when the command runs
+// node --test checks/*.js. From Node 22 the JUnit file gives the file, so its name gives it too.
+test('a test in a file not named like a test that the PR did not change does not count when it fails only on the base with the PR\'s tests', async (t) => {
+  const command = NODE_TESTS.replace('test/*.test.js', 'test/*.test.js checks/*.js');
+  const fixture = buildRepo(t, command, (dir) => ({ 'checks/smoke.js': LATER_FAILS(join(dir, 'runs.txt')) }));
+  const { evidence, requirement } = await runCheck(fixture.repo, 'fix/weak-test');
+  assert.deepEqual(requirement.details.test_files, ['test/double.test.js']);
+  assert.deepEqual(evidence.flaky_tests, []);
+  if (requirement.details.passed_on_base.some((name) => name.startsWith('test/double.test.js > '))) {
+    assert.equal(requirement.status, 'missing');
+    assert.deepEqual(requirement.details.tests, []);
+    assert.equal(evidence.verdict, 'needs_person');
+  } else {
+    // Node 20 gives no file in a test's name, so its changed result still counts (spec 9.4).
+    assert.deepEqual(requirement.details.tests.map((item) => item.name), ['test > the load stays low']);
+  }
+  assertNoWorktreeLeft(fixture);
+});
+
 // The same case with test results made by hand, as canary 4 on Building58 saw it: the PR's own
 // test fails on the base and counts, and a test in a file it did not change failed there by chance.
 test('a test in a file the PR did not change counts only when the plain base run does not have it', async () => {
@@ -358,7 +385,7 @@ test('a test in a file the PR did not change counts only when the plain base run
   const run = async (overlay) => {
     const runTests = async () => ({
       base: new Map([['test/a.test.js > a', 'passed'], ['test/desk.test.js > d', 'passed']]),
-      head: new Map([['test/a.test.js > a', 'passed'], ['test/desk.test.js > d', 'passed'], ['test/desk.test.js > e', 'passed']])
+      head: results([['test/a.test.js > a', 'passed'], ['test/desk.test.js > d', 'passed'], ['test/desk.test.js > e', 'passed']])
     });
     const exhibit = await buildExhibit({
       policy, policyFile: { path: 'evidence.yml', sha256: null }, files: ['test/a.test.js', 'src/a.js'], pr: { title: '', labels: [], branch: 'fix/x' },
@@ -382,13 +409,38 @@ test('a test in a file the PR did not change counts only when the plain base run
 // the PR changed in a file it already had, so that rule stays for such names.
 test('a test whose name gives no file still counts when its result changed', async () => {
   const policy = { settings: { fix_signals: ['branch:fix/'], test_command: 'x', test_results: 'r.xml' }, kinds: {}, default: { risk: 'low', needs: ['failing-before'] } };
-  const runTests = async () => ({ base: new Map([['test > a', 'passed'], ['test > b', 'passed']]), head: new Map([['test > a', 'passed'], ['test > b', 'passed']]) });
+  const runTests = async () => ({ base: new Map([['test > a', 'passed'], ['test > b', 'passed']]), head: results([['test > a', 'passed'], ['test > b', 'passed']], []) });
   const runBaseWithPrTests = async () => new Map([['test > a', 'failed'], ['test > b', 'passed']]);
   const exhibit = await buildExhibit({
     policy, policyFile: { path: 'evidence.yml', sha256: null }, files: ['test/a.test.js', 'src/a.js'], pr: { title: '', labels: [], branch: 'fix/x' },
     signalsFrom: 'branch', repo: null, prNumber: null, base: '1'.repeat(40), head: '2'.repeat(40)
   }, { runTests, runBaseWithPrTests, environment: { node: '20.x', os: 'linux' }, now: () => new Date(0), clock: () => 0 });
   assert.deepEqual(exhibit.requirements[0].details.tests, [{ name: 'test > a', on_base: 'failed' }]);
+});
+
+// A file that is not named like a test, as when the command runs node --test checks/*.js. The
+// JUnit file gives its file, so a changed result there is chance, not a sign of the PR's test.
+// The same name with no file from the JUnit file keeps the changed-result rule.
+test('a test in a file not named like a test, which the JUnit file gives, does not count by its changed result', async () => {
+  const policy = { settings: { fix_signals: ['branch:fix/'], test_command: 'x', test_results: 'r.xml' }, kinds: {}, default: { risk: 'low', needs: ['failing-before'] } };
+  const run = async (withFile) => {
+    const runTests = async () => ({
+      base: new Map([['test/a.test.js > a', 'passed'], ['checks/smoke.js > d', 'passed']]),
+      head: results([['test/a.test.js > a', 'passed'], ['checks/smoke.js > d', 'passed']], withFile)
+    });
+    const runBaseWithPrTests = async () => new Map([['test/a.test.js > a', 'passed'], ['checks/smoke.js > d', 'failed']]);
+    const exhibit = await buildExhibit({
+      policy, policyFile: { path: 'evidence.yml', sha256: null }, files: ['test/a.test.js', 'src/a.js'], pr: { title: '', labels: [], branch: 'fix/x' },
+      signalsFrom: 'branch', repo: null, prNumber: null, base: '1'.repeat(40), head: '2'.repeat(40)
+    }, { runTests, runBaseWithPrTests, environment: { node: '22.x', os: 'linux' }, now: () => new Date(0), clock: () => 0 });
+    return exhibit.requirements[0];
+  };
+  const filed = await run(['test/a.test.js > a', 'checks/smoke.js > d']);
+  assert.equal(filed.status, 'missing');
+  assert.deepEqual(filed.details.tests, []);
+  assert.deepEqual(filed.details.passed_on_base, ['test/a.test.js > a']);
+  const fileless = await run([]);
+  assert.deepEqual(fileless.details.tests, [{ name: 'checks/smoke.js > d', on_base: 'failed' }]);
 });
 
 test('a change that is neither fix nor feature skips failing-before with the reason, and can still meet the policy', async (t) => {
@@ -552,7 +604,7 @@ test('when the run with the PR\'s tests passes the time limit, only the PR\'s un
   const policy = { settings: { fix_signals: ['branch:fix/'], test_command: 'x', test_results: 'r.xml' }, kinds: {}, default: { risk: 'low', needs: ['failing-before'] } };
   const runTests = async () => ({
     base: new Map([['old.test.js > a', 'passed'], ['test > b', 'passed']]),
-    head: new Map([['old.test.js > a', 'passed'], ['test > b', 'passed'], ['new.test.js > c', 'passed'], ['new.test.js > d', 'passed'], ['new.test.js > e', 'passed'], ['test > f', 'passed']])
+    head: results([['old.test.js > a', 'passed'], ['test > b', 'passed'], ['new.test.js > c', 'passed'], ['new.test.js > d', 'passed'], ['new.test.js > e', 'passed'], ['test > f', 'passed']], ['old.test.js > a', 'new.test.js > c', 'new.test.js > d', 'new.test.js > e'])
   });
   const runBaseWithPrTests = async () => new TimedOut('the test command ran past the time limit of 9 seconds on the base with the PR\'s test files', 'Find the test that hangs.',
     new Map([['new.test.js > c', 'passed'], ['new.test.js > d', 'failed']]));
