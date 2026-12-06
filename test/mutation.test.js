@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildExhibit, renderSummary } from '../src/check.js';
 import { checkExhibit } from '../src/exhibit-schema.js';
 import { shuffleBySeed } from '../src/mutant-order.js';
-import { changedLines, describeMutation, failedInFirstRun, judge, mutationCollector, readOutcome, runStrykerProcess, testsThatReach } from '../src/mutation.js';
+import { changedLines, coverageRunStop, describeMutation, failedInFirstRun, judge, mutationCollector, readOutcome, runStrykerProcess, testsThatReach } from '../src/mutation.js';
 import { stringify as stringifyYaml } from 'yaml';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
 
@@ -81,6 +81,21 @@ test('fails on its first run only', () => {
   writeFileSync(marker, '');
   assert.equal(first, false, 'the first run fails by chance');
 });
+`;
+
+// A test file whose process dies the first time it runs, as a process can die under load. The tap
+// runner then has no result for the file, and Stryker says that a test resulted in an error. It
+// keeps a marker file in the folder FLAKY_DIR, as FIRST_RUN_FAILS_TEST does.
+const FIRST_RUN_DIES_TEST = `import { test } from 'node:test';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { inside } from '../src/inside.js';
+const marker = join(process.env.FLAKY_DIR, 'died');
+if (!existsSync(marker)) {
+  writeFileSync(marker, '');
+  process.kill(process.pid, 'SIGKILL');
+}
+test('dies on its first run only', () => { inside('/a', '/a'); });
 `;
 
 function policy({ min = 0.8, budget = 120, extra = '' } = {}) {
@@ -252,6 +267,46 @@ test('a test that fails only on Stryker\'s first run makes Exhibit run Stryker o
   assert.deepEqual(evidence.flaky_tests, ['test/flaky.test.js']);
   assert.match(read(fixture.repo, 'mutation/output.log'), /One or more tests failed in the initial test run/);
   assert.match(read(fixture.repo, 'summary.md'), /these tests failed in Stryker's coverage run: test\/flaky\.test\.js\. So Exhibit ran Stryker a second time, and these counts come from the second run\. They passed there, so they are flaky\./);
+});
+
+test('a test file whose process dies in Stryker\'s first coverage run makes Exhibit run Stryker once more, and the gap is gone', async (t) => {
+  const fixture = buildRepo(t, {
+    heads: { dies: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': STRONG_TEST, 'test/helper.js': { text: HELPER, mode: 0o755 }, 'test/dies.test.js': FIRST_RUN_DIES_TEST } }
+  });
+  const marks = join(fixture.home, 'dies');
+  mkdirSync(marks);
+  const run = exhibitCheck(fixture, 'dies', { FLAKY_DIR: marks });
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  const evidence = JSON.parse(read(fixture.repo, 'evidence.json'));
+  assert.deepEqual(checkExhibit(evidence), []);
+  assert.equal(evidence.verdict, 'meets_policy');
+  const item = evidence.requirements[0];
+  assert.equal(item.status, 'met');
+  assert.equal(item.details.output, '.exhibit/mutation/output-again.log');
+  assert.equal(item.details.first_output, '.exhibit/mutation/output.log');
+  assert.equal(item.details.first_run_stop.cause, 'error');
+  assert.match(item.details.first_run_stop.message, /test\/dies\.test\.js/);
+  assert.equal(item.details.failed_in_first_run, undefined);
+  // No test failed, so no test is flaky.
+  assert.deepEqual(evidence.flaky_tests ?? [], []);
+  assert.match(read(fixture.repo, 'mutation/output.log'), /One or more tests resulted in an error:/);
+  assert.match(read(fixture.repo, 'summary.md'), /Stryker's coverage run stopped because a test file gave an error: Error running file "test\/dies\.test\.js"\..*So Exhibit ran Stryker a second time, and these counts come from the second run\./);
+});
+
+test('Stryker\'s own timeout of its coverage run shows in the outcome as a timeout, not as a budget stop', async (t) => {
+  const fixture = buildRepo(t, { heads: { slow: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': SLOW_TEST } } });
+  execFileSync('git', ['checkout', '-q', 'slow'], { cwd: fixture.repo, env: gitEnv(fixture.home) });
+  const pids = join(fixture.home, 'pids');
+  mkdirSync(pids);
+  const logFile = join(fixture.home, 'output.log');
+  // 0.05 minutes is 3 seconds. The test file waits 10 minutes, and the budget is 60 seconds, so only
+  // Stryker's own timeout can stop the coverage run.
+  const outcome = await runStrykerProcess({ root: fixture.repo, mutate: ['src/inside.js:2-2'], testFiles: ['test/inside.test.js'], budgetSeconds: 60, logFile, env: gitEnv(fixture.home, { PID_DIR: pids }), dryRunTimeoutMinutes: 0.05 });
+  assert.equal(outcome.timedOut, false);
+  assert.equal(outcome.complete, false);
+  assert.deepEqual(outcome.coverageRunStop, { cause: 'timeout' });
+  assert.deepEqual(outcome.failedInFirstRun, []);
+  assert.match(readFileSync(logFile, 'utf8'), /Initial test run timed out!/);
 });
 
 test('the budget stops Stryker and every process it started', async (t) => {
@@ -546,6 +601,99 @@ test('Exhibit runs Stryker once more only when its first run failed a test', asy
   assert.equal(crashed.logs.length, 1);
   assert.equal(once.status, 'error');
   assert.doesNotMatch(once.how_to_fix, /both times/);
+});
+
+test('Exhibit runs Stryker once more when its coverage run timed out or gave an error, and names the cause', async (t) => {
+  const context = collectorRepo(t, { 'src/inside.js': NEW_CODE, 'test/inside.test.js': WEAK_TEST });
+  const killed = (options) => Array.from({ length: 3 }, () => ({ fileName: join(options.root, 'src/inside.js'), location: { start: { line: 2, column: 10 }, end: { line: 2, column: 22 } }, mutatorName: 'EqualityOperator', replacement: 'path !== root', status: 'Killed' }));
+  const stand = (outcomes) => {
+    const logs = [];
+    const runStryker = async (options) => {
+      logs.push(options.logFile.slice(context.cwd.length + 1));
+      const outcome = outcomes[logs.length - 1];
+      return { failedInFirstRun: [], coverageRunStop: null, ...outcome, mutants: outcome.complete ? killed(options) : [] };
+    };
+    return { logs, runStryker };
+  };
+  const stopped = { complete: false, timedOut: false, code: 1, signal: null };
+  const timedOut = { ...stopped, coverageRunStop: { cause: 'timeout' } };
+  const errored = { ...stopped, coverageRunStop: { cause: 'error', message: 'Error running file "test/inside.test.js". ENOENT' } };
+  const failed = { ...stopped, failedInFirstRun: [{ test: 'test/inside.test.js', message: 'a path in the root is inside' }] };
+  const done = { complete: true, timedOut: false, code: 0, signal: null };
+  const collect = (runStryker) => mutationCollector({ runStryker })({ params: { min: 0.8 } }, context);
+
+  // The coverage run times out once: the second run counts, and no test is flaky.
+  const slowOnce = stand([timedOut, done]);
+  const met = await collect(slowOnce.runStryker);
+  assert.deepEqual(slowOnce.logs, ['.exhibit/mutation/output.log', '.exhibit/mutation/output-again.log']);
+  assert.equal(met.status, 'met');
+  assert.deepEqual(met.details.first_run_stop, { cause: 'timeout' });
+  assert.equal(met.details.first_output, '.exhibit/mutation/output.log');
+  assert.equal(met.details.output, '.exhibit/mutation/output-again.log');
+  assert.equal(met.details.failed_in_first_run, undefined);
+  assert.equal(met.flaky_tests, undefined);
+  assert.match(describeMutation(met.details), /In Exhibit's first run of Stryker, Stryker's coverage run stopped because it timed out\. So Exhibit ran Stryker a second time, and these counts come from the second run\./);
+
+  // The coverage run gives an error once: the same, and summary.md gives the error.
+  const errorOnce = stand([errored, done]);
+  const metAfterError = await collect(errorOnce.runStryker);
+  assert.equal(errorOnce.logs.length, 2);
+  assert.equal(metAfterError.status, 'met');
+  assert.deepEqual(metAfterError.details.first_run_stop, errored.coverageRunStop);
+  assert.match(describeMutation(metAfterError.details), /stopped because a test file gave an error: Error running file "test\/inside\.test\.js"\. ENOENT\. So Exhibit ran Stryker a second time/);
+
+  // An error with no text in Stryker's log still gets words.
+  const silentError = stand([{ ...stopped, coverageRunStop: { cause: 'error', message: '' } }, done]);
+  const metAfterSilent = await collect(silentError.runStryker);
+  assert.match(describeMutation(metAfterSilent.details), /stopped because a test file gave an error, and Stryker's log gives no text for it\. So Exhibit ran Stryker a second time/);
+
+  // The coverage run times out both times: error, and the gap names both causes and both logs.
+  const hangs = stand([timedOut, timedOut]);
+  const error = await collect(hangs.runStryker);
+  assert.equal(hangs.logs.length, 2);
+  assert.equal(error.status, 'error');
+  assert.deepEqual(error.details.first_run_stop, { cause: 'timeout' });
+  assert.match(error.how_to_fix, /Exhibit ran Stryker twice, and both times Stryker stopped in its coverage run, the run that records which lines each test reaches\. In the first run, it timed out\. In the second run, it timed out\./);
+  assert.match(error.how_to_fix, /\.exhibit\/mutation\/output\.log and \.exhibit\/mutation\/output-again\.log/);
+
+  // An error, then a failed test: error, and the gap names each cause.
+  const mixed = stand([errored, failed]);
+  const mixedError = await collect(mixed.runStryker);
+  assert.equal(mixedError.status, 'error');
+  assert.match(mixedError.how_to_fix, /In the first run, a test file gave an error: Error running file "test\/inside\.test\.js"\. ENOENT\. In the second run, these tests failed: test\/inside\.test\.js \(a path in the root is inside\)\./);
+
+  // A timeout, then a stop for another reason, such as a crash.
+  const crashedAgain = stand([timedOut, stopped]);
+  const other = await collect(crashedAgain.runStryker);
+  assert.equal(other.status, 'error');
+  assert.match(other.how_to_fix, /In Exhibit's first run of Stryker, Stryker stopped in its coverage run because it timed out\. Exhibit ran Stryker a second time, and it exited with code 1 again, for another reason\./);
+
+  // The budget stops the first run in its coverage run: Exhibit's own timeout, not Stryker's, so no
+  // second run.
+  const budget = stand([{ complete: false, timedOut: true, code: null, signal: 'SIGKILL', coverageRunStop: { cause: 'timeout' } }]);
+  const missing = await collect(budget.runStryker);
+  assert.equal(budget.logs.length, 1);
+  assert.equal(missing.status, 'missing');
+  assert.equal(missing.details.first_run_stop, undefined);
+});
+
+test('coverageRunStop reads a timeout or an error of Stryker\'s coverage run from its log', () => {
+  const start = '12:00:01 (123) INFO DryRunExecutor Starting initial test run (tap test runner with "perTest" coverage analysis). This may take a while.';
+  const timeoutLog = [start, '12:05:01 (123) ERROR DryRunExecutor Initial test run timed out!', '12:05:01 (123) ERROR Stryker Unexpected error occurred while running Stryker Error: Something went wrong in the initial test run'].join('\n');
+  assert.deepEqual(coverageRunStop(timeoutLog), { cause: 'timeout' });
+  const errorLog = [
+    start,
+    '12:00:09 (123) ERROR DryRunExecutor One or more tests resulted in an error:',
+    '\tError running file "test/dies.test.js". ENOENT: no such file or directory, open \'/tmp/stryker-output-4242.json\'',
+    '12:00:09 (123) ERROR Stryker Unexpected error occurred while running Stryker Error: Something went wrong in the initial test run'
+  ].join('\n');
+  assert.deepEqual(coverageRunStop(errorLog), { cause: 'error', message: 'Error running file "test/dies.test.js". ENOENT: no such file or directory, open \'/tmp/stryker-output-4242.json\'' });
+  // An error over two lines keeps both.
+  const longError = [start, '12:00:09 (123) ERROR DryRunExecutor One or more tests resulted in an error:', '\tError running file "test/a.test.js". first line', 'second line', '12:00:09 (123) ERROR Stryker Unexpected error'].join('\n');
+  assert.deepEqual(coverageRunStop(longError), { cause: 'error', message: 'Error running file "test/a.test.js". first line second line' });
+  // A failed test is failedInFirstRun's to read, and any other log gives null.
+  assert.equal(coverageRunStop('12:00:09 (123) ERROR DryRunExecutor One or more tests failed in the initial test run:\n\ttest/a.test.js\n\t\ta fails\n'), null);
+  assert.equal(coverageRunStop('12:00:09 (123) ERROR Stryker Could not load the test runner.\n'), null);
 });
 
 test('failedInFirstRun reads the failed test files from Stryker\'s log', () => {
