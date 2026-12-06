@@ -667,6 +667,9 @@ test('coverageRunStop reads a timeout or an error of Stryker\'s coverage run fro
     '12:00:09 (123) ERROR Stryker Unexpected error occurred while running Stryker Error: Something went wrong in the initial test run'
   ].join('\n');
   assert.deepEqual(coverageRunStop(errorLog), { cause: 'error', message: 'Error running file "test/dies.test.js". ENOENT: no such file or directory, open \'/tmp/stryker-output-4242.json\'' });
+  // An error over two lines keeps both.
+  const longError = [start, '12:00:09 (123) ERROR DryRunExecutor One or more tests resulted in an error:', '\tError running file "test/a.test.js". first line', 'second line', '12:00:09 (123) ERROR Stryker Unexpected error'].join('\n');
+  assert.deepEqual(coverageRunStop(longError), { cause: 'error', message: 'Error running file "test/a.test.js". first line second line' });
   // A failed test is failedInFirstRun's to read, and any other log gives null.
   assert.equal(coverageRunStop('12:00:09 (123) ERROR DryRunExecutor One or more tests failed in the initial test run:\n\ttest/a.test.js\n\t\ta fails\n'), null);
   assert.equal(coverageRunStop('12:00:09 (123) ERROR Stryker Could not load the test runner.\n'), null);
