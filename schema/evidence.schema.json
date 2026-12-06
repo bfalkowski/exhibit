@@ -118,7 +118,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "A command like mutation_python for each Python project that needs its own, keyed by the project's folder from the root of the repo, such as apps/api, or . for the root (spec 9.5). A project with no key here uses mutation_python."
+          "description": "A command like mutation_python for each Python project that needs its own, keyed by the project's folder from the root of the repo, such as apps/api, or . for the root (spec 9.5). A project with no key here uses mutation_python. Exhibit also refuses a key in another form, such as apps/api/ or ./apps/api, because it would never match a project."
         },
         "mutation_test_files": {
           "type": "array",

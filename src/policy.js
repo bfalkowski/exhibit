@@ -139,7 +139,7 @@ function checkSignals(signals, file) {
 // Each key of settings.mutation_python_by_project is a Python project's folder as Exhibit names it
 // (spec 9.5): a path from the root of the repo, such as apps/api, or . for the root itself. A key
 // in another form, such as apps/api/ or ./apps/api, would never match a project, so its project
-// would run the default command without a word.
+// would run the default command with no warning.
 const PROJECT_FOLDER = /^(\.|(?!\.\.?(\/|$))[^/]+(\/(?!\.\.?(\/|$))[^/]+)*)$/u;
 
 function checkProjectFolders(settings, file) {

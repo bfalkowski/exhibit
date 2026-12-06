@@ -284,7 +284,7 @@ async function mutmutRun({ root, settings, budgetSeconds, outDir, env, mutated, 
     const details = { output, mutated, project: project === '' ? '.' : project };
     if (outcome.error) {
       return fixed('error', { ...details, reason: outcome.error },
-        `${outcome.error} Install it in settings.mutation_setup, or set ${setting} to a command that starts the project's Python with it, such as "uv run --with mutmut==${MUTMUT_VERSION} python". Then run exhibit check again.`);
+        `${outcome.error} The command is ${setting} ("${python}"). Install mutmut in settings.mutation_setup, or set ${setting} to a command that starts the project's Python with it, such as "uv run --with mutmut==${MUTMUT_VERSION} python". Then run exhibit check again.`);
     }
     if (outcome.leftOut) {
       const leftOut = outcome.leftOut.map((path) => (project === '' ? path : `${project}/${path}`));
@@ -293,11 +293,11 @@ async function mutmutRun({ root, settings, budgetSeconds, outDir, env, mutated, 
     }
     if (!outcome.complete && !outcome.timedOut) {
       const why = outcome.code === null ? `was stopped by the signal ${outcome.signal}` : `exited with code ${outcome.code}`;
-      const own = setting === 'settings.mutation_python'
+      const hint = setting === 'settings.mutation_python'
         ? ` A project that needs a command of its own gets it in settings.mutation_python_by_project["${details.project}"].`
         : '';
       return fixed('error', { ...details, reason: `mutmut ${why} before it finished.` },
-        `mutmut ${why} in ${where} before it had tested every mutant, so Exhibit has no catch rate. A failing test on the head stops it, and so does a Python without the project's packages, or a ${setting} ("${python}") that does not start Python in ${where}.${own} Read ${output}, fix the cause, and run exhibit check again.`);
+        `mutmut ${why} in ${where} before it had tested every mutant, so Exhibit has no catch rate. A failing test on the head stops it, and so does a Python without the project's packages, or a ${setting} ("${python}") that does not start Python in ${where}.${hint} Read ${output}, fix the cause, and run exhibit check again.`);
     }
     // Each mutant gets the text of its line, as a Stryker mutant does, so a mark of an equivalent
     // mutant can find it again (spec 9.5).
@@ -320,8 +320,8 @@ async function mutmutRun({ root, settings, budgetSeconds, outDir, env, mutated, 
 // breaks in another folder.
 function pythonCommand(settings, project) {
   const key = project === '' ? '.' : project;
-  const own = settings.mutation_python_by_project?.[key];
-  if (own !== undefined) return { python: own, setting: `settings.mutation_python_by_project["${key}"]` };
+  const command = settings.mutation_python_by_project?.[key];
+  if (command !== undefined) return { python: command, setting: `settings.mutation_python_by_project["${key}"]` };
   return { python: settings.mutation_python ?? DEFAULT_MUTATION_PYTHON, setting: 'settings.mutation_python' };
 }
 

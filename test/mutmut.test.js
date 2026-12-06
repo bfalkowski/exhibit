@@ -391,6 +391,7 @@ test('when the command of a project fails, the gap names the command and the key
   assert.match(shared.how_to_fix, /settings\.mutation_python \("shared-python"\)/);
   assert.match(shared.how_to_fix, /mutation_python_by_project/);
   const missing = await mutationCollector({ runMutmut: fakeMutmut([], { ...stopped, code: 3, error: 'mutmut is not installed.' }) })({ params: { min: 0 } }, context({ mutation_python_by_project: { py: 'py-python' } }));
+  assert.match(missing.how_to_fix, /The command is settings\.mutation_python_by_project\["py"\] \("py-python"\)\./);
   assert.match(missing.how_to_fix, /set settings\.mutation_python_by_project\["py"\] to a command/);
 });
 
