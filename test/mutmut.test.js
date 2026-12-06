@@ -348,6 +348,59 @@ test('a change with JavaScript and Python runs Stryker and mutmut, and counts th
   assert.deepEqual(result.details.mutmut, [{ project: 'py', output: '.exhibit/mutation/mutmut-py.log', complete: true }]);
 });
 
+test('each Python project runs its own command from mutation_python_by_project, or mutation_python, and gets a log of its own', async (t) => {
+  // edd-platform's case: the command for apps/api would break in another project. Here py and the
+  // root have their own commands, and the projects a-b-2, a-b and a/b use mutation_python. Their
+  // folders all give the name mutmut-a-b-2.log or mutmut-a-b.log, so each needs a number to keep
+  // its own log.
+  const project = '[project]\nname = "p"\nversion = "0.1.0"\n';
+  const fixture = buildRepo(t, { heads: { change: {
+    'py/shop/inside.py': NEW_CODE, 'scripts/c.py': 'C = 1\n',
+    'a-b-2/pyproject.toml': project, 'a-b-2/z.py': 'Z = 1\n',
+    'a-b/pyproject.toml': project, 'a-b/y.py': 'Y = 1\n',
+    'a/b/pyproject.toml': project, 'a/b/x.py': 'X = 1\n',
+    // Folders named like a property that every JavaScript object has. With no key, they use
+    // mutation_python too, not the property's value.
+    'constructor/pyproject.toml': project, 'constructor/w.py': 'W = 1\n',
+    '__proto__/pyproject.toml': project, '__proto__/v.py': 'V = 1\n'
+  } } });
+  const settings = { mutation_python: 'default-python', mutation_python_by_project: { py: 'py-python', '.': 'root-python', 'not/a/project': 'unused-python' } };
+  const context = { cwd: fixture.repo, base: fixture.sha('start'), head: fixture.sha('change'), settings, env: gitEnv(fixture.home) };
+  const calls = [];
+  const result = await mutationCollector({ runMutmut: fakeMutmut(calls, { mutants: [], complete: true, timedOut: false, code: 0 }) })({ params: { min: 0 } }, context);
+  const ran = Object.fromEntries(calls.map((call) => [call.project, { python: call.python, log: call.logFile.slice(call.logFile.lastIndexOf('/') + 1) }]));
+  assert.deepEqual(ran, {
+    'a-b-2': { python: 'default-python', log: 'mutmut-a-b-2.log' },
+    'a-b': { python: 'default-python', log: 'mutmut-a-b.log' },
+    'a/b': { python: 'default-python', log: 'mutmut-a-b-3.log' },
+    constructor: { python: 'default-python', log: 'mutmut-constructor.log' },
+    ['__proto__']: { python: 'default-python', log: 'mutmut-__proto__.log' },
+    py: { python: 'py-python', log: 'mutmut-py.log' },
+    '': { python: 'root-python', log: 'mutmut.log' }
+  });
+  assert.deepEqual(result.details.mutmut.map((run) => [run.project, run.output]), calls.map((call) => [call.project === '' ? '.' : call.project, `.exhibit/mutation/${ran[call.project].log}`]));
+
+  // Without mutation_python_by_project, every project uses mutation_python.
+  const plain = [];
+  await mutationCollector({ runMutmut: fakeMutmut(plain, { mutants: [], complete: true, timedOut: false, code: 0 }) })({ params: { min: 0 } }, { ...context, settings: { mutation_python: 'default-python' } });
+  assert.deepEqual(plain.map((call) => call.python), Array(7).fill('default-python'));
+});
+
+test('when the command of a project fails, the gap names the command and the key that sets it for that project', async (t) => {
+  const fixture = buildRepo(t, { heads: { change: { 'py/shop/inside.py': NEW_CODE } } });
+  const stopped = { mutants: [], complete: false, timedOut: false, code: 127, signal: null };
+  const context = (settings) => ({ cwd: fixture.repo, base: fixture.sha('start'), head: fixture.sha('change'), settings, env: gitEnv(fixture.home) });
+  const own = await mutationCollector({ runMutmut: fakeMutmut([], stopped) })({ params: { min: 0 } }, context({ mutation_python_by_project: { py: 'py-python' } }));
+  assert.equal(own.status, 'error');
+  assert.match(own.how_to_fix, /settings\.mutation_python_by_project\["py"\] \("py-python"\)/);
+  const shared = await mutationCollector({ runMutmut: fakeMutmut([], stopped) })({ params: { min: 0 } }, context({ mutation_python: 'shared-python' }));
+  assert.match(shared.how_to_fix, /settings\.mutation_python \("shared-python"\)/);
+  assert.match(shared.how_to_fix, /mutation_python_by_project/);
+  const missing = await mutationCollector({ runMutmut: fakeMutmut([], { ...stopped, code: 3, error: 'mutmut is not installed.' }) })({ params: { min: 0 } }, context({ mutation_python_by_project: { py: 'py-python' } }));
+  assert.match(missing.how_to_fix, /The command is settings\.mutation_python_by_project\["py"\] \("py-python"\)\./);
+  assert.match(missing.how_to_fix, /set settings\.mutation_python_by_project\["py"\] to a command/);
+});
+
 test('a mutmut mutant has the text of its line, so a mark of an equivalent mutant finds it', async (t) => {
   const fixture = buildRepo(t, { heads: { change: { 'py/shop/inside.py': NEW_CODE } } });
   const survivor = { file: 'shop/inside.py', line: 6, column: 16, mutator: 'swap_op', original: '== root', replacement: '!= root', status: 'Survived' };

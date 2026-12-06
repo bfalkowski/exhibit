@@ -11,7 +11,8 @@ import { ToolError } from './tool-error.js';
 // own process. Exhibit runs its driver, src/mutmut-driver.py, with that Python. The driver uses
 // parts of mutmut that are not its public interface, so it needs this version exactly.
 export const MUTMUT_VERSION = '3.8.1';
-// The command that starts the project's Python when the policy does not set settings.mutation_python.
+// The command that starts the project's Python when the policy sets neither the project's key in
+// settings.mutation_python_by_project nor settings.mutation_python.
 export const DEFAULT_MUTATION_PYTHON = 'python3';
 export const PYTHON_FILE = /\.py$/;
 const DRIVER = fileURLToPath(new URL('./mutmut-driver.py', import.meta.url));

@@ -220,23 +220,33 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
   let outcome = await run('output.log');
   let output = firstOutput;
   // Stryker starts with its coverage run, which runs every test file once and records which
-  // lines each one reaches. It stops when a test fails there. A test can fail there now and
-  // then, for example under load, so Exhibit runs Stryker a second time, as it runs the test
-  // command once more (spec 9.3). A test that fails only in the first run's coverage run is
-  // flaky.
-  const failedFirst = stoppedByTests(outcome) ? outcome.failedInFirstRun : [];
-  if (failedFirst.length > 0) {
+  // lines each one reaches. It stops when a test fails there, when a test file gives an error,
+  // and when the run times out. Each of these can happen now and then, for example under load,
+  // so Exhibit runs Stryker a second time, as it runs the test command once more (spec 9.3). A
+  // test that fails only in the first run's coverage run is flaky.
+  const firstStop = coverageStop(outcome);
+  if (firstStop) {
     outcome = await run('output-again.log');
     output = `${MUTATION_DIR}/output-again.log`;
   }
+  const failedFirst = firstStop?.failed ?? [];
+  const firstRunDetails = firstStop ? { firstOutput, ...(failedFirst.length > 0 ? { failedInFirstRun: failedFirst } : { firstRunStop: firstStop.stop }) } : {};
   if (!outcome.complete && !outcome.timedOut) {
     const why = outcome.code === null ? `was stopped by the signal ${outcome.signal}` : `exited with code ${outcome.code}`;
-    const details = { reason: `Stryker ${why} before it finished.`, output, mutated, test_files: testFiles, ...(failedFirst.length > 0 ? { first_output: firstOutput, failed_in_first_run: failedFirst } : {}) };
-    if (failedFirst.length > 0) {
-      const failedAgain = stoppedByTests(outcome) ? outcome.failedInFirstRun : [];
-      const what = failedAgain.length > 0
-        ? `Exhibit ran Stryker twice, and both times a test failed in Stryker's coverage run, the run that records which lines each test reaches. In the first run: ${nameFailures(failedFirst)}. In the second run: ${nameFailures(failedAgain)}. Stryker stops on any failed test in its coverage run, so fix the test on the head, or the code it tests.`
-        : `In Exhibit's first run of Stryker, a test failed in Stryker's coverage run, the run that records which lines each test reaches: ${nameFailures(failedFirst)}. Exhibit ran Stryker a second time, and it ${why} again, for another reason.`;
+    const details = { reason: `Stryker ${why} before it finished.`, output, mutated, test_files: testFiles, ...firstDetails(firstRunDetails) };
+    if (firstStop) {
+      const secondStop = coverageStop(outcome);
+      let what;
+      if (failedFirst.length > 0 && secondStop !== null && secondStop.failed.length > 0) {
+        what = `Exhibit ran Stryker twice, and both times a test failed in Stryker's coverage run, the run that records which lines each test reaches. In the first run: ${nameFailures(failedFirst)}. In the second run: ${nameFailures(secondStop.failed)}. Stryker stops on any failed test in its coverage run, so fix the test on the head, or the code it tests.`;
+      } else if (secondStop) {
+        what = `Exhibit ran Stryker twice, and both times Stryker stopped in its coverage run, the run that records which lines each test reaches. In the first run, ${nameStop(firstStop)}. In the second run, ${nameStop(secondStop)}. Fix the test on the head, or the code it tests. A coverage run that times out both times often holds a test that never ends.`;
+      } else {
+        const stop = failedFirst.length > 0
+          ? `a test failed in Stryker's coverage run, the run that records which lines each test reaches: ${nameFailures(failedFirst)}`
+          : `Stryker stopped in its coverage run because ${nameStop(firstStop)}`;
+        what = `In Exhibit's first run of Stryker, ${stop}. Exhibit ran Stryker a second time, and it ${why} again, for another reason.`;
+      }
       return fixed('error', details,
         `Stryker ${why} before it had tested every mutant, so Exhibit has no catch rate. ${what} Read ${firstOutput} and ${output}, and run exhibit check again.`);
     }
@@ -249,7 +259,7 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
     testFiles,
     testSelection: reaching.length > 0 ? 'reach' : 'all',
     output,
-    ...(failedFirst.length > 0 ? { firstOutput, failedInFirstRun: failedFirst } : {})
+    ...firstRunDetails
   };
 }
 
@@ -258,22 +268,23 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
 // whether its run is complete.
 //
 // mutmut runs once in each Python project (pythonProjects), with the project's Python
-// (settings.mutation_python). It finds the tests itself, from the project's pytest and mutmut
-// config, and runs each mutant only against the tests that ran its function. Each project's run
-// has the whole budget.
+// (pythonCommand). It finds the tests itself, from the project's pytest and mutmut config, and
+// runs each mutant only against the tests that ran its function. Each project's run has the whole
+// budget.
 async function mutmutRun({ root, settings, budgetSeconds, outDir, env, mutated, files, runMutmut }) {
-  const python = settings.mutation_python ?? DEFAULT_MUTATION_PYTHON;
   const mutants = [];
   const runs = [];
+  const logs = new Set();
   for (const [project, projectFiles] of await pythonProjects(root, files)) {
-    const log = project === '' ? 'mutmut.log' : `mutmut-${project.replaceAll('/', '-')}.log`;
+    const log = mutmutLog(project, logs);
     const output = `${MUTATION_DIR}/${log}`;
     const where = project === '' ? 'the root of the repo' : project;
+    const { python, setting } = pythonCommand(settings, project);
     const outcome = await runMutmut({ root, project, files: projectFiles, python, budgetSeconds, logFile: join(outDir, log), env });
     const details = { output, mutated, project: project === '' ? '.' : project };
     if (outcome.error) {
       return fixed('error', { ...details, reason: outcome.error },
-        `${outcome.error} Install it in settings.mutation_setup, or set settings.mutation_python to a command that starts the project's Python with it, such as "uv run --with mutmut==${MUTMUT_VERSION} python". Then run exhibit check again.`);
+        `${outcome.error} The command is ${setting} ("${python}"). Install mutmut in settings.mutation_setup, or set ${setting} to a command that starts the project's Python with it, such as "uv run --with mutmut==${MUTMUT_VERSION} python". Then run exhibit check again.`);
     }
     if (outcome.leftOut) {
       const leftOut = outcome.leftOut.map((path) => (project === '' ? path : `${project}/${path}`));
@@ -282,8 +293,11 @@ async function mutmutRun({ root, settings, budgetSeconds, outDir, env, mutated, 
     }
     if (!outcome.complete && !outcome.timedOut) {
       const why = outcome.code === null ? `was stopped by the signal ${outcome.signal}` : `exited with code ${outcome.code}`;
+      const hint = setting === 'settings.mutation_python'
+        ? ` A project that needs a command of its own gets it in settings.mutation_python_by_project["${details.project}"].`
+        : '';
       return fixed('error', { ...details, reason: `mutmut ${why} before it finished.` },
-        `mutmut ${why} in ${where} before it had tested every mutant, so Exhibit has no catch rate. A failing test on the head stops it, and so does a Python without the project's packages, or a settings.mutation_python ("${python}") that does not start Python. Read ${output}, fix the cause, and run exhibit check again.`);
+        `mutmut ${why} in ${where} before it had tested every mutant, so Exhibit has no catch rate. A failing test on the head stops it, and so does a Python without the project's packages, or a ${setting} ("${python}") that does not start Python in ${where}.${hint} Read ${output}, fix the cause, and run exhibit check again.`);
     }
     // Each mutant gets the text of its line, as a Stryker mutant does, so a mark of an equivalent
     // mutant can find it again (spec 9.5).
@@ -299,9 +313,60 @@ async function mutmutRun({ root, settings, budgetSeconds, outDir, env, mutated, 
   return { mutants, complete: runs.every((run) => run.complete), mutmut: runs };
 }
 
-// True when Stryker stopped because a test failed in its coverage run.
-function stoppedByTests(outcome) {
-  return !outcome.complete && !outcome.timedOut && (outcome.failedInFirstRun?.length ?? 0) > 0;
+// The command that starts the Python of `project` ('' for the root), and the setting it came
+// from, for the gap to name: the project's own key in settings.mutation_python_by_project ('.' for
+// the root), or else settings.mutation_python, or else python3. One command does not fit every
+// project: a command that sets PYTHONPATH from $PWD, or picks an extra of one pyproject.toml,
+// breaks in another folder.
+function pythonCommand(settings, project) {
+  const key = project === '' ? '.' : project;
+  // Only the policy's own keys count: a folder named constructor or __proto__ must not get the
+  // value that every JavaScript object has under that name.
+  const commands = settings.mutation_python_by_project ?? {};
+  if (Object.hasOwn(commands, key)) return { python: commands[key], setting: `settings.mutation_python_by_project["${key}"]` };
+  return { python: settings.mutation_python ?? DEFAULT_MUTATION_PYTHON, setting: 'settings.mutation_python' };
+}
+
+// The name of a project's mutmut log: mutmut.log for the root, and mutmut-FOLDER.log for another
+// project, with each / in the folder as -. Two folders can give the same name, such as a/b and
+// a-b. So when `used` already has the name, the log gets the first number from 2 up that makes it
+// new, such as mutmut-a-b-2.log, and one run never writes over the log of another.
+function mutmutLog(project, used) {
+  const stem = project === '' ? 'mutmut' : `mutmut-${project.replaceAll('/', '-')}`;
+  let log = `${stem}.log`;
+  for (let n = 2; used.has(log); n += 1) log = `${stem}-${n}.log`;
+  used.add(log);
+  return log;
+}
+
+// Why Stryker stopped in its coverage run: { failed } with the tests that failed there, or
+// { failed: [], stop } with a timeout or an error (coverageRunStop). Gives null when Stryker did
+// not stop there, or when the budget stopped it: the budget is Exhibit's own timeout, not
+// Stryker's, so it is no chance stop.
+function coverageStop(outcome) {
+  if (outcome.complete || outcome.timedOut) return null;
+  if ((outcome.failedInFirstRun?.length ?? 0) > 0) return { failed: outcome.failedInFirstRun };
+  return outcome.coverageRunStop ? { failed: [], stop: outcome.coverageRunStop } : null;
+}
+
+// Words for a coverage stop, such as "it timed out".
+function nameStop({ failed, stop }) {
+  if (failed.length > 0) return `these tests failed: ${nameFailures(failed)}`;
+  return describeStop(stop);
+}
+
+// Words for a timeout or an error, with no period at the end. A message that Stryker ends with a
+// period loses it, so the words fit inside a sentence.
+function describeStop(stop) {
+  if (stop.cause === 'timeout') return 'it timed out';
+  const message = stop.message.replace(/\.$/, '');
+  return message === '' ? 'a test file gave an error, and Stryker\'s log gives no text for it' : `a test file gave an error: ${message}`;
+}
+
+// The details of a first run that stopped in its coverage run.
+function firstDetails({ firstOutput, failedInFirstRun, firstRunStop }) {
+  if (!firstOutput) return {};
+  return { first_output: firstOutput, ...(failedInFirstRun ? { failed_in_first_run: failedInFirstRun } : { first_run_stop: firstRunStop }) };
 }
 
 // True when a requirement's details show that the second Stryker run got past its coverage run:
@@ -354,7 +419,7 @@ export function judge(runResult, min, marks = []) {
     test_selection: runResult.testSelection,
     output: runResult.output,
     ...(runResult.mutmut ? { mutmut: runResult.mutmut } : {}),
-    ...(runResult.failedInFirstRun ? { first_output: runResult.firstOutput, failed_in_first_run: runResult.failedInFirstRun } : {}),
+    ...firstDetails(runResult),
     survivors: listed(mutants, 'Survived'),
     no_coverage_mutants: listed(mutants, 'NoCoverage'),
     timeout_mutants: listed(mutants, 'Timeout'),
@@ -580,13 +645,17 @@ async function isFile(path) {
 //
 // It stops Stryker, with every process it started, when `budgetSeconds` runs out. Exhibit's
 // reporter writes each mutant to a file as soon as it is done, so a stopped run still gives the
-// mutants it finished. Gives back { mutants, complete, timedOut, code, signal, failedInFirstRun }.
+// mutants it finished. Gives back
+// { mutants, complete, timedOut, code, signal, failedInFirstRun, coverageRunStop }.
 // `complete` is true when Stryker exited 0 and wrote its done line. `failedInFirstRun` lists the
-// tests that failed in Stryker's coverage run, from its log.
+// tests that failed in Stryker's coverage run, and `coverageRunStop` says when that run timed out
+// or gave an error, both from its log.
 //
 // `concurrency` is how many test processes Stryker runs at once. It is half the cores unless a
 // caller sets it. A test that needs the test processes to start in Stryker's order sets it to 1.
-export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds, seed, logFile, env, concurrency = '50%' }) {
+// `dryRunTimeoutMinutes` is how long Stryker lets its coverage run take. Exhibit leaves Stryker's
+// default of 5 minutes. A test that needs that run to time out sets a few seconds.
+export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds, seed, logFile, env, concurrency = '50%', dryRunTimeoutMinutes }) {
   const dir = await mkdtemp(join(tmpdir(), 'exhibit-stryker-'));
   try {
     const resultsFile = join(dir, 'mutants.jsonl');
@@ -615,7 +684,8 @@ export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds
       timeoutFactor: 2.5,
       timeoutMS: 15000,
       fileLogLevel: 'off',
-      allowConsoleColors: false
+      allowConsoleColors: false,
+      ...(dryRunTimeoutMinutes === undefined ? {} : { dryRunTimeoutMinutes })
     }, null, 2));
     const outcome = await runInGroup(process.execPath, {
       args: [STRYKER_BIN, 'run', configFile],
@@ -624,8 +694,8 @@ export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds
       logFile,
       timeoutMs: budgetSeconds * 1000
     });
-    const failed = failedInFirstRun(await readFile(logFile, 'utf8').catch(() => ''));
-    return { ...readOutcome(await readFile(resultsFile, 'utf8'), outcome), failedInFirstRun: failed };
+    const log = await readFile(logFile, 'utf8').catch(() => '');
+    return { ...readOutcome(await readFile(resultsFile, 'utf8'), outcome), failedInFirstRun: failedInFirstRun(log), coverageRunStop: coverageRunStop(log) };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -653,6 +723,27 @@ export function failedInFirstRun(log) {
     } else break;
   }
   return failures;
+}
+
+const FIRST_RUN_TIMED_OUT = 'Initial test run timed out!';
+const FIRST_RUN_ERROR = 'One or more tests resulted in an error:';
+const LOG_LINE = /^\d\d:\d\d:\d\d \(\d+\) /;
+
+// The other two ways that Stryker's coverage run stops, read from Stryker's log:
+// { cause: 'timeout' } when the run took longer than Stryker's dryRunTimeoutMinutes, and
+// { cause: 'error', message } when a test file gave an error, for example because its process
+// died before the tap runner had its result. Stryker logs FIRST_RUN_TIMED_OUT, or
+// FIRST_RUN_ERROR and then a line with a tab and the error. The error can go on over more lines,
+// up to the next line that starts with a time, as each line of Stryker's log does. Any other log
+// gives null.
+export function coverageRunStop(log) {
+  const lines = log.split('\n');
+  if (lines.some((line) => line.endsWith(FIRST_RUN_TIMED_OUT))) return { cause: 'timeout' };
+  const start = lines.findIndex((line) => line.endsWith(FIRST_RUN_ERROR));
+  if (start === -1) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => LOG_LINE.test(line) || line === '');
+  return { cause: 'error', message: rest.slice(0, end === -1 ? rest.length : end).map((line) => line.trim()).join(' ') };
 }
 
 // What a Stryker run gave: the reporter's file `text`, one JSON line for each mutant and a last
@@ -728,6 +819,9 @@ function describeCounts(details) {
     const tests = details.failed_in_first_run.map((failure) => failure.test).join(', ');
     const flaky = passedInSecondCoverageRun(details) ? ' They passed there, so they are flaky.' : '';
     parts.push(` In Exhibit's first run of Stryker, these tests failed in Stryker's coverage run: ${tests}. So Exhibit ran Stryker a second time, and these counts come from the second run.${flaky}`);
+  }
+  if (details.first_run_stop) {
+    parts.push(` In Exhibit's first run of Stryker, Stryker's coverage run stopped because ${describeStop(details.first_run_stop)}. So Exhibit ran Stryker a second time, and these counts come from the second run.`);
   }
   const lines = [parts.join('')];
   const show = (title, mutants) => {
