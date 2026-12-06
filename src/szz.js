@@ -1031,7 +1031,8 @@ function earlierBlockEnd(texts) {
 // such as "s = '/*';", or after "//", such as "x = 1; // see /*", opens nothing. A regex literal
 // is skipped too, found as blockStarts finds it (opensRegex and endOfRegex), so a quote or "//"
 // in one, such as "r = /'/; /* a", does not hide the real "/*" after it on the row. A division
-// that reads as a regex, such as "x++ / 2; /* a", is a rare wrong guess: it hides the "/*".
+// that reads as a regex, such as "x++ / 2; /* a" or a "/" at the start of the row, is a rare
+// wrong guess: it hides the "/*".
 // A row that starts with "*" opens no block here, so the code row " * rate /* a" is a rare wrong
 // guess: one row alone cannot tell it from the comment row " * Use /* to open.".
 function opensBlock(text) {
