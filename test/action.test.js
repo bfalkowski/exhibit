@@ -311,6 +311,16 @@ test('the example pins the same Exhibit as Exhibit\'s own workflow, so a copy ge
   assert.equal(exhibitStep(example.jobs.check).uses, exhibitStep(own.jobs.check).uses);
 });
 
+// Node 20's JUnit reporter gives no file, and then failing-before can count a chance failure in a
+// file the PR did not change (spec 9.4). So Exhibit's own check job, which runs this repo's tests,
+// sets up Node 22 or later.
+test('Exhibit\'s own check job sets up Node 22 or later, so the JUnit file gives each test\'s file', () => {
+  const own = readWorkflow('.github/workflows/exhibit.yml');
+  const setups = own.jobs.check.steps.filter((step) => step.uses?.startsWith('actions/setup-node@'));
+  assert.equal(setups.length, 1);
+  assert.ok(Number(setups[0].with['node-version']) >= 22, `node-version ${setups[0].with['node-version']}`);
+});
+
 // The field repos install published releases only (spec 12), so their setup notes pin a release
 // tag that names one version. Never v0: it moves, so the check job and the publish job of one
 // run could get different code.
