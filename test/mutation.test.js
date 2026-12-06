@@ -293,6 +293,22 @@ test('a test file whose process dies in Stryker\'s first coverage run makes Exhi
   assert.match(read(fixture.repo, 'summary.md'), /Stryker's coverage run stopped because a test file gave an error: Error running file "test\/dies\.test\.js"\..*So Exhibit ran Stryker a second time, and these counts come from the second run\./);
 });
 
+test('Stryker\'s own timeout of its coverage run shows in the outcome as a timeout, not as a budget stop', async (t) => {
+  const fixture = buildRepo(t, { heads: { slow: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': SLOW_TEST } } });
+  execFileSync('git', ['checkout', '-q', 'slow'], { cwd: fixture.repo, env: gitEnv(fixture.home) });
+  const pids = join(fixture.home, 'pids');
+  mkdirSync(pids);
+  const logFile = join(fixture.home, 'output.log');
+  // 0.05 minutes is 3 seconds. The test file waits 10 minutes, and the budget is 60 seconds, so only
+  // Stryker's own timeout can stop the coverage run.
+  const outcome = await runStrykerProcess({ root: fixture.repo, mutate: ['src/inside.js:2-2'], testFiles: ['test/inside.test.js'], budgetSeconds: 60, logFile, env: gitEnv(fixture.home, { PID_DIR: pids }), dryRunTimeoutMinutes: 0.05 });
+  assert.equal(outcome.timedOut, false);
+  assert.equal(outcome.complete, false);
+  assert.deepEqual(outcome.coverageRunStop, { cause: 'timeout' });
+  assert.deepEqual(outcome.failedInFirstRun, []);
+  assert.match(readFileSync(logFile, 'utf8'), /Initial test run timed out!/);
+});
+
 test('the budget stops Stryker and every process it started', async (t) => {
   const fixture = buildRepo(t, { policyText: policy({ budget: 15 }), heads: { slow: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': SLOW_TEST } } });
   const pids = join(fixture.home, 'pids');
@@ -625,6 +641,11 @@ test('Exhibit runs Stryker once more when its coverage run timed out or gave an 
   assert.equal(metAfterError.status, 'met');
   assert.deepEqual(metAfterError.details.first_run_stop, errored.coverageRunStop);
   assert.match(describeMutation(metAfterError.details), /stopped because a test file gave an error: Error running file "test\/inside\.test\.js"\. ENOENT\. So Exhibit ran Stryker a second time/);
+
+  // An error with no text in Stryker's log still gets words.
+  const silentError = stand([{ ...stopped, coverageRunStop: { cause: 'error', message: '' } }, done]);
+  const metAfterSilent = await collect(silentError.runStryker);
+  assert.match(describeMutation(metAfterSilent.details), /stopped because a test file gave an error, and Stryker's log gives no text for it\. So Exhibit ran Stryker a second time/);
 
   // The coverage run times out both times: error, and the gap names both causes and both logs.
   const hangs = stand([timedOut, timedOut]);
