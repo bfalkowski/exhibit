@@ -4,6 +4,7 @@ import { isAbsolute, join, posix } from 'node:path';
 import { parse } from 'yaml';
 import { DEFAULT_FIX_SIGNALS, REVERT_SIGNAL } from './fix-signals.js';
 import { schemaProblems } from './json-schema.js';
+import { mutantKey } from './mutant-key.js';
 import { ToolError } from './tool-error.js';
 
 // The policy's path in the repo when --policy does not give another one.
@@ -137,13 +138,13 @@ function checkSignals(signals, file) {
   });
 }
 
-// Two marks of equivalent mutants with the same key (spec 9.5) would be silent: judge keeps the
-// last mark's reason, and a reviewer may read the other one. So refuse the second, and name both
+// Two marks of equivalent mutants with the same key (spec 9.5) would be silent: only one reason
+// can hold, and a reviewer may read the other one. So refuse the second, and name both
 // places, as checkSignals does for a repeated pr: signal.
 function checkMarks(marks, file) {
   const seen = new Map();
   marks.forEach((mark, i) => {
-    const key = JSON.stringify([mark.file, mark.line_text, mark.mutator, mark.original, mark.replacement]);
+    const key = mutantKey(mark);
     if (seen.has(key)) throw new ToolError(`${file} equivalent_mutants[${i}] has the same file, line_text, mutator, original and replacement as equivalent_mutants[${seen.get(key)}]. Keep one mark for each mutant.`);
     seen.set(key, i);
   });

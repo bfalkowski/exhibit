@@ -489,8 +489,13 @@ test('summary.md lists the marked mutants apart, with the reason', () => {
   assert.doesNotMatch(describeMutation(judge(ran(mutants('Killed', 3), true), 0.7).details), /equivalent/);
 });
 
-// A complete run that mutated lines of src/a.js, where "return 0;" is on a line the change did not touch.
-const ranOnA = (list, complete) => ({ ...ran(list, complete), mutated: [{ path: 'src/a.js', lines: [[7, 12]] }], unchangedLines: new Map([['src/a.js', new Set(['return 0;'])]]) });
+// A complete run that mutated lines of src/a.js. "return 0;" is only on a line that the change did
+// not touch, and "}" is on a changed line and on a line that the change did not touch.
+const ranOnA = (list, complete) => ({
+  ...ran(list, complete),
+  mutated: [{ path: 'src/a.js', lines: [[7, 12]] }],
+  lineTexts: new Map([['src/a.js', { changed: new Set(['if (a > 0) return a;', 'if (a) return a;', '}']), unchanged: new Set(['return 0;', '}']) }]])
+});
 const STALE = { ...MARK, line_text: 'if (a > 1) return a;', reason: 'The line changed since.' };
 
 test('after a complete run, details list the marks for a mutated file that matched no mutant', () => {
@@ -504,10 +509,12 @@ test('after a complete run, details list the marks for a mutated file that match
     // A typo in the mutator, on a changed line.
     { ...MARK, mutator: 'EqualityOperatr' },
     // It matches a killed mutant, so it matches a mutant.
-    { ...MARK, line_text: 'if (a) return a;' }
+    { ...MARK, line_text: 'if (a) return a;' },
+    // A line that is also on a changed line, where the run made mutants.
+    { ...MARK, line_text: '}' }
   ];
   const result = judge(ranOnA([onLine('Survived', 7), onLine('Killed', 9, 'if (a) return a;')], true), 0.7, marks);
-  assert.deepEqual(result.details.unmatched_marks, [STALE, { ...MARK, mutator: 'EqualityOperatr' }]);
+  assert.deepEqual(result.details.unmatched_marks, [STALE, { ...MARK, mutator: 'EqualityOperatr' }, { ...MARK, line_text: '}' }]);
   assert.equal(result.details.equivalent, 1);
   assert.deepEqual(judge(ranOnA([onLine('Survived', 7)], true), 0.7, [MARK]).details.unmatched_marks, []);
 });

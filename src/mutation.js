@@ -9,6 +9,7 @@ import { matchesGlob } from './classify.js';
 import { lostErrorPaths } from './error-paths.js';
 import { isTestPath } from './failing-before.js';
 import { clopperPearson } from './interval.js';
+import { mutantKey } from './mutant-key.js';
 import { DEFAULT_MUTATION_PYTHON, MUTMUT_VERSION, PYTHON_FILE, pythonProjects, runMutmutProcess } from './mutmut.js';
 import { DEFAULT_PROBE_TIMEOUT_SECONDS, runInGroup } from './probe.js';
 import { ToolError } from './tool-error.js';
@@ -188,7 +189,7 @@ async function mutationRun({ cwd, base, head, settings, env }, { runStryker, run
     const twins = forStryker.length === 0 ? [] : await runTwins({ root, files: forStryker, testFiles, env, budgetMs: budgetSeconds * 1000, logDir: join(outDir, 'twins') });
     return Object.assign({ budgetSeconds, mutated }, ...parts, {
       twins,
-      unchangedLines: await unchangedLineTexts(root, mutated),
+      lineTexts: await lineTextsOf(root, mutated),
       mutants: parts.flatMap((part) => part.mutants),
       complete: parts.every((part) => part.complete)
     });
@@ -467,35 +468,36 @@ function fixedRate(value) {
 
 // The marks that matched no mutant of a complete run, so a person can fix or remove them (spec
 // 9.5). A mark can only miss where the run made mutants: in a mutated file, on a changed line. So
-// a mark is listed when its file is mutated, no mutant has its key, and its line_text is on no line
-// that the change left as it was. That takes in a mark whose line changed, or that has a typo, and
-// leaves out a mark for a line that this change did not touch.
-function unmatchedMarks({ mutants, mutated, unchangedLines }, marks) {
+// a mark is listed when its file is mutated, no mutant has its key, and its line_text is on a
+// changed line or on no line of the file. That takes in a mark whose line changed, or that has a
+// typo, and leaves out a mark for a line that only the lines this change did not touch have.
+function unmatchedMarks({ mutants, mutated, lineTexts }, marks) {
   const keys = new Set(mutants.map(mutantKey));
   const files = new Set(mutated.map((file) => file.path));
-  return marks.filter((mark) => files.has(mark.file) && !keys.has(mutantKey(mark)) && !unchangedLines?.get(mark.file)?.has(mark.line_text));
+  return marks.filter((mark) => {
+    if (!files.has(mark.file) || keys.has(mutantKey(mark))) return false;
+    const { changed, unchanged } = lineTexts.get(mark.file);
+    return changed.has(mark.line_text) || !unchanged.has(mark.line_text);
+  });
 }
 
-// The text of each line of the mutated files that the change did not touch, as a mutant's line_text
-// gives it, read from the head worktree: a Map from the path to a Set of texts.
-async function unchangedLineTexts(root, mutated) {
+// The texts of the lines of each mutated file, as a mutant's line_text gives them, read from the
+// head worktree: a Map from the path to { changed, unchanged }, a Set of texts each, for the lines
+// that the change added or changed and for the lines it left as they were.
+async function lineTextsOf(root, mutated) {
   const texts = new Map();
   for (const { path, lines: ranges } of mutated) {
     const lines = await readFile(join(root, path), 'utf8').then((text) => text.split('\n'), () => []);
-    texts.set(path, new Set(lines.filter((_, i) => !ranges.some(([first, last]) => i + 1 >= first && i + 1 <= last)).map(oneLine)));
+    const changed = new Set();
+    const unchanged = new Set();
+    lines.forEach((text, i) => (ranges.some(([first, last]) => i + 1 >= first && i + 1 <= last) ? changed : unchanged).add(oneLine(text)));
+    texts.set(path, { changed, unchanged });
   }
   return texts;
 }
 
 // The statuses of the mutants that a mark can drop: those that count as survived.
 const MARKABLE = new Set(['Survived', 'NoCoverage']);
-
-// The key of a mutant, or of a mark, that stays the same across runs on the same code (spec 9.5):
-// the file, the text of the line the mutant starts on, the mutator, the code it replaced and the
-// replacement. It has no line number, so a mark still holds when lines above the code move.
-function mutantKey({ file, line_text: lineText, mutator, original, replacement }) {
-  return JSON.stringify([file, lineText, mutator, original, replacement]);
-}
 
 // The mutants with one status, as { file, line, column, line_text, mutator, original,
 // replacement }, sorted. A null status keeps every mutant, with its status.
@@ -848,12 +850,13 @@ function describeCounts(details) {
     parts.push(` In Exhibit's first run of Stryker, Stryker's coverage run stopped because ${describeStop(details.first_run_stop)}. So Exhibit ran Stryker a second time, and these counts come from the second run.`);
   }
   const lines = [parts.join('')];
-  const show = (title, mutants) => {
+  // A mutant is shown at its line. A mark has no line, so it is shown with its line_text.
+  const show = (title, mutants, where = (mutant) => `${mutant.file}:${mutant.line}`, verb = 'became') => {
     if (!mutants?.length) return;
     lines.push(`  - ${title}:`);
     for (const mutant of mutants.slice(0, LISTED)) {
       const why = mutant.reason === undefined ? '' : `. Why: ${mutant.reason.replace(/\s+/g, ' ').trim()}`;
-      lines.push(`    - ${mutant.file}:${mutant.line} ${mutant.mutator}: \`${mutant.original}\` became \`${mutant.replacement}\`${why}`);
+      lines.push(`    - ${where(mutant)} ${mutant.mutator}: \`${mutant.original}\` ${verb} \`${mutant.replacement}\`${why}`);
     }
     if (mutants.length > LISTED) lines.push(`    - and ${mutants.length - LISTED} more, listed in evidence.json.`);
   };
@@ -861,13 +864,7 @@ function describeCounts(details) {
   show('Survived, because no test ran the line', details.no_coverage_mutants);
   show('Killed by a timeout, so check that the mutant really makes the tests hang', details.timeout_mutants);
   show('Marked as equivalent, so they do not count', details.equivalent_mutants);
-  if (details.unmatched_marks?.length > 0) {
-    lines.push('  - Marks in the policy that matched no mutant on the changed lines, so fix or remove them:');
-    for (const mark of details.unmatched_marks.slice(0, LISTED)) {
-      lines.push(`    - ${mark.file} \`${mark.line_text}\` ${mark.mutator}: \`${mark.original}\` to \`${mark.replacement}\`. Why: ${mark.reason.replace(/\s+/g, ' ').trim()}`);
-    }
-    if (details.unmatched_marks.length > LISTED) lines.push(`    - and ${details.unmatched_marks.length - LISTED} more, listed in evidence.json.`);
-  }
+  show('Marks in the policy that matched no mutant on the changed lines, so fix or remove them', details.unmatched_marks, (mark) => `${mark.file} \`${mark.line_text}\``, 'to');
   return lines.join('\n');
 }
 
