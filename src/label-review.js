@@ -208,31 +208,34 @@ const FENCE = /^(?:`{3,}(?!.*`)|~{3,})/;
 function bodyBlocks(body) {
   const blocks = [];
   let lines = [];
-  let fence = null;
+  // The code block the line is in: its opening marks, and whether it opened in a quote. Or null.
+  let openFence = null;
   const flush = () => {
     if (lines.length > 0) blocks.push({ heading: false, text: lines.join(' ') });
     lines = [];
   };
   for (const raw of body.split(/\r?\n/)) {
     const line = raw.trim();
-    // A list or quote mark comes off first, so a fence inside a list item counts too.
-    const text = line.replace(LIST_MARK, '');
-    if (fence !== null) {
-      const close = text.match(/^(`+|~+)$/);
-      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = null;
+    // The line without its list or quote mark, so a fence inside a list item counts too.
+    const unmarked = line.replace(LIST_MARK, '');
+    if (openFence !== null) {
+      // Only a quote mark comes off a closing fence, and only in a quote. So a line of code such
+      // as "- ```" does not end the block.
+      const close = (openFence.quoted ? line.replace(/^>\s*/, '') : line).match(/^(`+|~+)$/);
+      if (close && close[1][0] === openFence.marks[0] && close[1].length >= openFence.marks.length) openFence = null;
       continue;
     }
-    const open = text.match(FENCE);
+    const open = unmarked.match(FENCE);
     if (open) {
       flush();
-      fence = open[0];
+      openFence = { marks: open[0], quoted: line.startsWith('>') };
       continue;
     }
     if (line === '' || HEADING.test(line)) {
       flush();
       if (line !== '') blocks.push({ heading: true, text: line });
     } else {
-      lines.push(text);
+      lines.push(unmarked);
     }
   }
   flush();

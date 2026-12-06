@@ -256,8 +256,10 @@ test('whatWentWrong gives one plain line from the fix PR body', () => {
   assert.equal(whatWentWrong({ title: 'T', body: 'x'.repeat(400) }).length, 300);
 });
 
+// The line about the bug for a fix PR with this body.
+const what = (body) => whatWentWrong({ title: 'The title', body });
+
 test('whatWentWrong reads the text under a heading that has no blank line after it', () => {
-  const what = (body) => whatWentWrong({ title: 'The title', body });
   assert.equal(what('## Why\nThe Board read failed.\n\n## How\nWe added backoff.'), 'The Board read failed.');
   assert.equal(what('Ticket 148.\n\n## Why\nThe Board read failed.'), 'The Board read failed.');
   // The sentence under the heading, not the next paragraph.
@@ -276,7 +278,6 @@ test('whatWentWrong reads the text under a heading that has no blank line after 
 });
 
 test('whatWentWrong skips fenced code blocks', () => {
-  const what = (body) => whatWentWrong({ title: 'The title', body });
   // A Why part that starts with a code block: the sentence after it, not the language name.
   assert.equal(what('## Why\n\n```sh\nnpm test\n```\n\nThe test failed on main.'), 'The test failed on main.');
   assert.equal(what('## Why\n```sh\nnpm test\n```\nThe test failed on main.'), 'The test failed on main.');
@@ -287,6 +288,10 @@ test('whatWentWrong skips fenced code blocks', () => {
   assert.equal(what('## Why\n````md\n```\n# x\n```\n````\nThe long fence ended.'), 'The long fence ended.');
   // A fence in a list item still counts.
   assert.equal(what('## Why\n- ```\n  # x\n  ```\n- The list text.'), 'The list text.');
+  // A line of code with a list mark before its backticks does not end the block.
+  assert.equal(what('## Why\n```\n- ```\n# x\n```\nAfter the block.'), 'After the block.');
+  // A block in a quote ends at a quoted fence.
+  assert.equal(what('## Why\n> ```\n> # x\n> ```\n> The quote text.'), 'The quote text.');
   // A block with no closing fence runs to the end of the body.
   assert.equal(what('Ticket 148.\n\n## Why\n```\n# x\nnot the line'), 'Ticket 148.');
   // A body of only code gives the title.
