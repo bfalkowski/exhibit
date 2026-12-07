@@ -1,4 +1,5 @@
 import { REVERT_NOT_FOUND } from './szz.js';
+import { NOT_PR_TYPE } from './fix-signals.js';
 
 // Builds the history report (spec 8.5): report.md and a self-contained report.html, from the
 // history lines. Both files come from one list of blocks, so they always hold the same facts.
@@ -24,7 +25,8 @@ const NO_LABELS = { state: 'none' };
 /**
  * Returns { markdown, html } for the history `lines` of `repo`.
  * `szzRan` is false when history ran outside a clone, so every szz is null.
- * `fixSignals` are the signals that marked the fix PRs, for the advice when there are none.
+ * `fixSignals` are the signals that marked the fix PRs, for the advice when there are none. The
+ * advice leaves out the not_pr: signals, which mark no fix.
  * `labels` is the labels file, for the last steps of the funnel: see NO_LABELS.
  */
 export function buildReport(lines, { repo, szzRan, fixSignals, labels = NO_LABELS }) {
@@ -167,7 +169,7 @@ function summary({ prs, fixes, defects, deferred, skipped, szzRan, repo }) {
 // The reasons the history is weak, in plain words, or an empty list when it is not weak.
 // `linked` counts the fix PRs with an SZZ link, and `escaped` those of them that are no deferral.
 function weakReasons({ fixes, linked, escaped, strong, szzRan, fixSignals }) {
-  if (fixes === 0) return [`There are no fix PRs. Check that the fix signals match how this repo marks a fix. They are now ${joinWords(fixSignals)}.`];
+  if (fixes === 0) return [`There are no fix PRs. Check that the fix signals match how this repo marks a fix. They are now ${joinWords(fixSignals.filter((signal) => !signal.startsWith(`${NOT_PR_TYPE}:`)))}.`];
   const reasons = [];
   if (fixes < WEAK_HISTORY.minFixPrs) reasons.push(`Only ${fixes} fix ${fixes === 1 ? 'PR' : 'PRs'}. Exhibit needs at least ${WEAK_HISTORY.minFixPrs} to say how often bugs get through.`);
   if (!szzRan) reasons.push('SZZ did not run, so there are no links to judge.');

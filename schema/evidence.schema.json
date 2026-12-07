@@ -44,9 +44,9 @@
           "minItems": 1,
           "items": {
             "type": "string",
-            "pattern": "^((label|title|title_after_key|title_after_tag|branch):\\S(.*\\S)?|pr:[1-9][0-9]*|tracker:jira|revert)$"
+            "pattern": "^((label|title|title_after_key|title_after_tag|branch):\\S(.*\\S)?|(pr|not_pr):[1-9][0-9]*|tracker:jira|revert)$"
           },
-          "description": "The signals that mark a PR as a fix (spec 9.1). null or absent means the defaults [label:bug, title:fix, branch:fix/]."
+          "description": "The signals that mark a PR as a fix, and the not_pr: signals that mark a PR as no fix (spec 9.1). null or absent means the defaults [label:bug, title:fix, branch:fix/]."
         },
         "source_paths": {
           "type": [

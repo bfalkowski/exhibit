@@ -370,6 +370,25 @@ test('a changed fix_signals classifies every kept line again, with no extra GitH
   assert.doesNotMatch(fourth.stderr, /another way/);
 });
 
+test('a not_pr: signal makes a kept fix line no fix, with szz null, and the note names it', async () => {
+  const cwd = newFolder();
+  const gh = repo();
+  writeFileSync(join(cwd, 'evidence.yml'), 'settings:\n  fix_signals: [label:bug, pr:1, branch:topic-2, pr:4]\n');
+  await run(cwd, gh);
+  await run(cwd, gh);
+  assert.deepEqual(readLines(cwd).filter((line) => line.classification.fix).map((line) => line.number), [4, 2, 1]);
+
+  // PR 2 is kept: it is before the look-back window. branch:topic-2 still matches it.
+  writeFileSync(join(cwd, 'evidence.yml'), 'settings:\n  fix_signals: [label:bug, pr:1, branch:topic-2, pr:4, not_pr:2]\n');
+  const second = await run(cwd, gh, ['--json']);
+  const pr2 = readLines(cwd).find((line) => line.number === 2);
+  assert.deepEqual([pr2.classification, pr2.szz], [{ kinds: [], fix: false, fix_signal: null }, null]);
+  assert.deepEqual(checkHistoryLine(pr2), []);
+  assert.deepEqual(readLines(cwd).filter((line) => line.classification.fix).map((line) => line.number), [4, 1]);
+  assert.equal(JSON.parse(second.stdout).read, 2);
+  assert.match(second.stderr, /exhibit: note: 1 PR in \.exhibit\/history\.jsonl is classified another way than in the old file: PR 2 is no longer a fix\.\n/);
+});
+
 test('a bug label added on GitHub to a PR before the window reaches its kept line, with no extra GitHub request', async () => {
   const cwd = newFolder();
   const gh = repo();

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join, posix } from 'node:path';
 import { parse } from 'yaml';
-import { DEFAULT_FIX_SIGNALS, REVERT_SIGNAL } from './fix-signals.js';
+import { DEFAULT_FIX_SIGNALS, NOT_PR_TYPE, REVERT_SIGNAL } from './fix-signals.js';
 import { schemaProblems } from './json-schema.js';
 import { mutantKey } from './mutant-key.js';
 import { ToolError } from './tool-error.js';
@@ -11,7 +11,11 @@ import { ToolError } from './tool-error.js';
 export const DEFAULT_POLICY = 'evidence.yml';
 const schema = JSON.parse(readFileSync(new URL('../schema/evidence.schema.json', import.meta.url), 'utf8'));
 const ITEM_TYPES = ['tests-before-after', 'failing-before', 'mutation', 'condition-pairs', 'probe'];
-const SIGNAL_TYPES = ['label', 'title', 'title_after_key', 'title_after_tag', 'branch', 'pr', 'tracker'];
+const SIGNAL_TYPES = ['label', 'title', 'title_after_key', 'title_after_tag', 'branch', 'pr', NOT_PR_TYPE, 'tracker'];
+// The signal types whose value is a PR number.
+const NUMBER_TYPES = ['pr', NOT_PR_TYPE];
+// The type that names the same PR the other way: pr:91 says fix, not_pr:91 says no fix.
+const OPPOSITE = { pr: NOT_PR_TYPE, [NOT_PR_TYPE]: 'pr' };
 // The trackers a tracker: signal can name (spec 9.1).
 const TRACKERS = ['jira'];
 // A PR number: digits with no leading zero, so pr:96 is the only way to write PR 96.
@@ -120,7 +124,7 @@ function checkSignals(signals, file) {
     // The revert signal is one word with no value (spec 9.1).
     if (signal === REVERT_SIGNAL) return;
     const type = signal.slice(0, signal.indexOf(':'));
-    if (!signal.includes(':') || !SIGNAL_TYPES.includes(type)) throw new ToolError(`${at} is "${signal}". A signal must start with label:, title:, title_after_key:, title_after_tag:, branch:, pr: or tracker:, or be the word revert.`);
+    if (!signal.includes(':') || !SIGNAL_TYPES.includes(type)) throw new ToolError(`${at} is "${signal}". A signal must start with label:, title:, title_after_key:, title_after_tag:, branch:, pr:, not_pr: or tracker:, or be the word revert.`);
     const value = signal.slice(type.length + 1);
     if (/[\r\n]/.test(value)) throw new ToolError(`${at} is ${JSON.stringify(signal)}. A signal must be on one line.`);
     if (value.trim() === '') throw new ToolError(`${at} is "${signal}", which needs a value after the colon.`);
@@ -129,13 +133,21 @@ function checkSignals(signals, file) {
     // creates or renames the label, and git refuses a space in a branch name. So refuse
     // both, with a message that shows the fix.
     if (value !== value.trim()) throw new ToolError(`${at} is "${signal}". Remove the space before or after the value, as in ${type}:${value.trim()}.`);
-    if (type === 'pr' && !PR_NUMBER.test(value)) throw new ToolError(`${at} is "${signal}". A pr: signal needs a PR number of 1 or more, with no leading zero, as in pr:96.`);
-    // A repeated pr: signal does no harm, as the first match wins, but it is most often a typo
-    // for another number, so that PR would be missed. So refuse it, and name both places.
+    if (NUMBER_TYPES.includes(type) && !PR_NUMBER.test(value)) throw new ToolError(`${at} is "${signal}". A ${type}: signal needs a PR number of 1 or more, with no leading zero, as in ${type}:${type === 'pr' ? 96 : 91}.`);
+    // A repeated pr: or not_pr: signal does no harm, but it is most often a typo for another
+    // number, so that PR would be missed. So refuse it, and name both places.
     const first = signals.indexOf(signal);
-    if (type === 'pr' && first < i) throw new ToolError(`${at} is "${signal}", the same as settings.fix_signals[${first}]. Name each PR once.`);
+    if (NUMBER_TYPES.includes(type) && first < i) throw new ToolError(`${at} is "${signal}", the same as settings.fix_signals[${first}]. Name each PR once.`);
+    // pr:91 and not_pr:91 together say two things about one PR. not_pr: would win, but the
+    // person most likely forgot one of them, so refuse the list and name both places.
+    const other = NUMBER_TYPES.includes(type) ? signals.indexOf(`${OPPOSITE[type]}:${value}`) : -1;
+    if (other !== -1 && other < i) throw new ToolError(`${at} is "${signal}", but settings.fix_signals[${other}] is "${signals[other]}". A PR cannot be both a fix and no fix: remove one.`);
     if (type === 'tracker' && !TRACKERS.includes(value)) throw new ToolError(`${at} is "${signal}". A tracker: signal names a tracker Exhibit knows: ${TRACKERS.map((name) => `tracker:${name}`).join(', ')}.`);
   });
+  // A not_pr: signal only takes a fix away, so a list of them alone marks no PR as a fix.
+  if (signals.every((signal) => signal.startsWith(`${NOT_PR_TYPE}:`))) {
+    throw new ToolError(`${where} has only ${NOT_PR_TYPE}: signals, so no PR can be a fix. Add a signal that marks a fix, such as label:bug. A list replaces the defaults [${DEFAULT_FIX_SIGNALS.join(', ')}].`);
+  }
 }
 
 // Two marks of equivalent mutants with the same key (spec 9.5) would be silent: only one reason
