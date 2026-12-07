@@ -35,6 +35,13 @@ const BRANCH_KEY = /^([a-z][a-z0-9_]*-\d+)(?![a-z0-9_])/;
 // The signal for a revert PR (spec 9.1). It has no value: it is the one word.
 export const REVERT_SIGNAL = 'revert';
 
+// The signal type that says a PR is no fix, such as not_pr:91 (spec 9.1). It wins over every other
+// signal, wherever it is in the list, so a person can undo a wrong match by hand.
+export const NOT_PR_TYPE = 'not_pr';
+
+// Says whether a not_pr: signal in `signals` names the PR. A PR with no number never matches.
+const namedNoFix = (pr, signals) => signals.includes(`${NOT_PR_TYPE}:${pr.number}`);
+
 // Says whether a PR is a fix, and which signal shows it. `pr` holds the PR's number, its title,
 // its body, its label names, its branch name and its repo ("owner/name", or absent when unknown). The first signal in the list that matches is
 // recorded, so a person can see why the PR counts as a fix. Matching ignores case.
@@ -42,7 +49,9 @@ export const REVERT_SIGNAL = 'revert';
 // bug, escaped }, or null. A tracker signal, such as tracker:jira, matches only when the ticket
 // is a bug, and then fix_signal is the ticket's own signal, such as jira:PAY-482. With a ticket
 // that says where the bug was found, the classification gets `escaped` too.
+// A not_pr: signal that names the PR makes it no fix, whatever else matches.
 export function classifyFix(pr, signals, ticket = null) {
+  if (namedNoFix(pr, signals)) return { fix: false, fix_signal: null };
   const matched = signals.find((signal) => matches(pr, signal, ticket)) ?? null;
   if (matched === null) return { fix: false, fix_signal: null };
   if (signalType(matched) !== 'tracker') return { fix: true, fix_signal: matched };
@@ -75,8 +84,9 @@ export async function classifyWithTracker(pr, signals, tracker, { saved, reuse =
   const old = saved?.issue === `${tracker.name}:${key}` ? saved : null;
   const oldAnswer = old ? tracker.saved(old) : undefined;
   const fromOld = () => ({ classification: classifyFix(pr, signals, ticketOf(tracker, oldAnswer)), ticket: old, unanswered: null });
-  // The signal before tracker:jira matched, so the tracker is not asked, and an old record stays.
-  if (signals.slice(0, at).some((signal) => matches(pr, signal, null))) return { ...none, ticket: old };
+  // The signal before tracker:jira matched, or a not_pr: signal names the PR, so the tracker is
+  // not asked, and an old record stays.
+  if (namedNoFix(pr, signals) || signals.slice(0, at).some((signal) => matches(pr, signal, null))) return { ...none, ticket: old };
   if (oldAnswer !== undefined && (reuse || !tracker.canAsk)) return { ...fromOld(), problem: null };
   if (!tracker.canAsk) return { ...none, unanswered: { signal: signals[at], key, reason: `${tracker.tokenEnv} is not set.` } };
   let found;
@@ -119,6 +129,7 @@ function matches(pr, signal, ticket) {
   if (type === 'title_after_tag') return startsWithWord(pr.title.trim().toLowerCase().replace(LEADING_KEY, ''), value) || afterTagStartsWith(pr.title, value);
   if (type === 'branch') return pr.branch.toLowerCase().startsWith(value);
   if (type === 'pr') return String(pr.number) === value;
+  // not_pr: never matches as a fix, so it is never a fix_signal. classifyFix applies it first.
   return false;
 }
 
@@ -199,10 +210,11 @@ export async function oldRepoNames(body, forge) {
 }
 
 // Returns `pr` with `oldNames` from oldRepoNames, for the revert signal, when the answer may need
-// them: `signals` holds revert, the title does not decide, and the body names no PR or commit by
-// the current name. Else it returns `pr` as it is, and asks the forge nothing.
+// them: `signals` holds revert, no not_pr: signal names the PR, the title does not decide, and the
+// body names no PR or commit by the current name. Else it returns `pr` as it is, and asks the
+// forge nothing.
 export async function withOldNames(pr, signals, forge) {
   const title = (pr.title ?? '').trim().toLowerCase();
-  if (!signals.includes(REVERT_SIGNAL) || title.startsWith('revert "') || title.startsWith('reapply "') || isRevert(pr)) return pr;
+  if (!signals.includes(REVERT_SIGNAL) || namedNoFix(pr, signals) || title.startsWith('revert "') || title.startsWith('reapply "') || isRevert(pr)) return pr;
   return { ...pr, oldNames: await oldRepoNames(pr.body, forge) };
 }

@@ -217,3 +217,16 @@ test('revert and tracker:jira in one list: the first signal that matches wins, a
   assert.deepEqual(storyFirst.classification, { fix: true, fix_signal: 'revert' });
   assert.equal(story.fetch.calls.length, 1);
 });
+
+test('a PR that a not_pr: signal names is no fix, and Jira is not asked, but a saved record stays', async () => {
+  const { tracker } = jira();
+  const signals = ['label:bug', 'tracker:jira', 'not_pr:9'];
+  const fresh = await classifyWithTracker(pr('PAY-482: Crash'), signals, tracker);
+  assert.deepEqual(fresh, { classification: { fix: false, fix_signal: null }, problem: null, ticket: null, unanswered: null });
+  const kept = await classifyWithTracker(pr('PAY-482: Crash'), signals, tracker, { saved: SAVED_BUG });
+  assert.deepEqual(kept, { classification: { fix: false, fix_signal: null }, problem: null, ticket: SAVED_BUG, unanswered: null });
+  assert.equal(tracker.counts().requests, 0);
+  // Another PR still asks Jira.
+  const other = await classifyWithTracker({ ...pr('PAY-482: Crash'), number: 10 }, signals, tracker);
+  assert.deepEqual(other.classification, { fix: true, fix_signal: 'jira:PAY-482' });
+});

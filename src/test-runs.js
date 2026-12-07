@@ -32,6 +32,16 @@ export class TestRunError extends Error {
   }
 }
 
+// The results of one run: a Map from a test's name to its status. `withFile` holds the names of
+// the tests whose JUnit test case gave a file, so their names start with it. Node 22 and later
+// give one. Node 20 gives none, and then a name such as `test > a` starts with the classname.
+export class TestResults extends Map {
+  constructor(entries = [], withFile = []) {
+    super(entries);
+    this.withFile = new Set(withFile);
+  }
+}
+
 // The run on the base with the PR's test files gave no results because the command failed:
 // it wrote no JUnit file, or the file names no failing test. Only the PR's test files differ from
 // the plain base run, which gave results, so they broke the command. Most often a new test does
@@ -41,7 +51,7 @@ export class TestRunError extends Error {
 // test. It is empty when the command wrote no JUnit file. A test there ran on the base, so only a
 // PR test file with no result there did not load.
 export class NothingLoaded {
-  constructor(message, tests = new Map()) {
+  constructor(message, tests = new TestResults()) {
     this.message = message;
     this.tests = tests;
   }
@@ -55,7 +65,7 @@ export class NothingLoaded {
 // result counts as failed there: it hung, or it waited behind a test that hung. `message` and
 // `howToFix` say what happened, and name the log of the run.
 export class TimedOut {
-  constructor(message, howToFix, tests = new Map()) {
+  constructor(message, howToFix, tests = new TestResults()) {
     this.message = message;
     this.howToFix = howToFix;
     this.tests = tests;
@@ -76,10 +86,10 @@ export function baseErrorDetails(error) {
 // also when the run fails or is stopped. The output of each run goes to a log in TESTS_DIR in the
 // clone: base-first.log, base-again.log, head-first.log and head-again.log.
 //
-// It gives back { base, head, baseError, baseTimedOut }: for each side a Map from a test's name to its status,
-// `passed`, `failed`, `skipped` or `flaky`. A test is flaky when its two runs disagree. The name is
-// the test's file (relative to the worktree), its classname and its name, joined by " > ". A part
-// that the JUnit file leaves out is left out.
+// It gives back { base, head, baseError, baseTimedOut }: for each side a TestResults, a Map from a
+// test's name to its status, `passed`, `failed`, `skipped` or `flaky`. A test is flaky when its two
+// runs disagree. The name is the test's file (relative to the worktree), its classname and its
+// name, joined by " > ". A part that the JUnit file leaves out is left out.
 //
 // The base can fail to give results when the PR changes the test tools: the base has no such
 // tools yet. That says nothing about the head, so Exhibit still runs the head. Then `base` is null
@@ -244,9 +254,10 @@ async function runOnce({ folder, roots, side, command, results, timeoutSeconds, 
 const RANK = { skipped: 0, passed: 1, failed: 2 };
 
 function toTests(cases, roots) {
-  const tests = new Map();
+  const tests = new TestResults();
   for (const item of cases) {
     const name = testName(item, roots);
+    if (item.file !== '') tests.withFile.add(name);
     const old = tests.get(name);
     // Two test cases with one name: a failure wins over a pass, and a pass over a skip.
     if (!old || RANK[item.status] > RANK[old]) tests.set(name, item.status);
@@ -261,7 +272,7 @@ async function finishedTests(file, roots) {
   try {
     return toTests(parseJUnit(await readFile(file, 'utf8')), roots);
   } catch {
-    return new Map();
+    return new TestResults();
   }
 }
 
@@ -289,7 +300,7 @@ function settle(first, second) {
   const one = hungFirst ? first.tests : first;
   const two = hungSecond ? second.tests : second;
   const names = hungFirst || hungSecond ? new Set([...one.keys(), ...two.keys()]) : one.keys();
-  const tests = new Map();
+  const tests = new TestResults([], [...one.withFile, ...two.withFile]);
   for (const name of names) {
     const status = one.get(name);
     const again = two.get(name);

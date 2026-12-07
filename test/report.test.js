@@ -138,6 +138,11 @@ test('a line of code with backticks keeps them in report.md', () => {
   assert.ok(markdown.includes('line 4: `` const s = `${a}`; ``'), markdown);
 });
 
+test('the advice for no fix PRs leaves out the not_pr: signals, which mark no fix', () => {
+  const { markdown } = buildReport([3, 2, 1].map(plainLine), { repo: 'acme/widgets', szzRan: true, fixSignals: ['label:bug', 'title_after_key:fix', 'not_pr:91', 'not_pr:159'] });
+  assert.ok(markdownText(markdown).includes('Check that the fix signals match how this repo marks a fix. They are now label:bug and title_after_key:fix.'), markdown);
+});
+
 test('a history with no fix PRs says so in plain words, with no empty list or table', () => {
   const lines = [3, 2, 1].map(plainLine);
   const { markdown, html } = report(lines);
