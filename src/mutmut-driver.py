@@ -45,10 +45,10 @@ def main(request_path):
     try:
         found = version("mutmut")
     except PackageNotFoundError:
-        write({"error": f"mutmut is not installed in the Python that settings.mutation_python starts ({sys.executable}). Exhibit needs mutmut {MUTMUT_VERSION}."})
+        write({"error": f"mutmut is not installed in the Python that the project's command starts ({sys.executable}). Exhibit needs mutmut {MUTMUT_VERSION}."})
         return 3
     if found != MUTMUT_VERSION:
-        write({"error": f"The Python that settings.mutation_python starts ({sys.executable}) has mutmut {found}, but Exhibit needs mutmut {MUTMUT_VERSION} exactly."})
+        write({"error": f"The Python that the project's command starts ({sys.executable}) has mutmut {found}, but Exhibit needs mutmut {MUTMUT_VERSION} exactly."})
         return 3
 
     # When the project's mutmut config names no source_paths, mutmut guesses them from the folder

@@ -44,9 +44,9 @@
           "minItems": 1,
           "items": {
             "type": "string",
-            "pattern": "^((label|title|title_after_key|title_after_tag|branch):\\S(.*\\S)?|pr:[1-9][0-9]*|tracker:jira|revert)$"
+            "pattern": "^((label|title|title_after_key|title_after_tag|branch):\\S(.*\\S)?|(pr|not_pr):[1-9][0-9]*|tracker:jira|revert)$"
           },
-          "description": "The signals that mark a PR as a fix (spec 9.1). null or absent means the defaults [label:bug, title:fix, branch:fix/]."
+          "description": "The signals that mark a PR as a fix, and the not_pr: signals that mark a PR as no fix (spec 9.1). null or absent means the defaults [label:bug, title:fix, branch:fix/]."
         },
         "source_paths": {
           "type": [
@@ -111,6 +111,14 @@
           "type": "string",
           "minLength": 1,
           "description": "The command that starts the Python of a changed Python file's project, with the project's packages and mutmut 3.8.1, such as uv run --with mutmut==3.8.1 python (spec 9.5). It runs with sh in the project's folder. Absent means python3."
+        },
+        "mutation_python_by_project": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "A command like mutation_python for each Python project that needs its own, keyed by the project's folder from the root of the repo, such as apps/api, or . for the root (spec 9.5). A project with no key here uses mutation_python. Exhibit also refuses a key in another form, such as apps/api/ or ./apps/api, because it would never match a project."
         },
         "mutation_test_files": {
           "type": "array",
@@ -181,14 +189,15 @@
           "needs": {
             "type": "array",
             "items": {
-              "description": "One evidence item. A bare name is tests-before-after or failing-before. An item with fields is a mapping with one key, the item type.",
+              "description": "One evidence item. A bare name is tests-before-after, failing-before or condition-pairs. An item with fields is a mapping with one key, the item type.",
               "if": {
                 "type": "string"
               },
               "then": {
                 "enum": [
                   "tests-before-after",
-                  "failing-before"
+                  "failing-before",
+                  "condition-pairs"
                 ]
               },
               "else": {
@@ -238,6 +247,27 @@
                         "type": "number",
                         "minimum": 0,
                         "maximum": 1
+                      }
+                    }
+                  },
+                  "condition-pairs": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "description": "No condition on the changed lines goes only one way under one outcome of an earlier condition in the same statement (spec 9.14).",
+                    "properties": {
+                      "when": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "enum": [
+                            "fix",
+                            "feature"
+                          ]
+                        },
+                        "description": "Limits the item to PRs classified as fix or feature."
                       }
                     }
                   },
@@ -316,14 +346,15 @@
         "needs": {
           "type": "array",
           "items": {
-            "description": "One evidence item. A bare name is tests-before-after or failing-before. An item with fields is a mapping with one key, the item type.",
+            "description": "One evidence item. A bare name is tests-before-after, failing-before or condition-pairs. An item with fields is a mapping with one key, the item type.",
             "if": {
               "type": "string"
             },
             "then": {
               "enum": [
                 "tests-before-after",
-                "failing-before"
+                "failing-before",
+                "condition-pairs"
               ]
             },
             "else": {
@@ -373,6 +404,27 @@
                       "type": "number",
                       "minimum": 0,
                       "maximum": 1
+                    }
+                  }
+                },
+                "condition-pairs": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": false,
+                  "description": "No condition on the changed lines goes only one way under one outcome of an earlier condition in the same statement (spec 9.14).",
+                  "properties": {
+                    "when": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "enum": [
+                          "fix",
+                          "feature"
+                        ]
+                      },
+                      "description": "Limits the item to PRs classified as fix or feature."
                     }
                   }
                 },
@@ -432,7 +484,7 @@
         "array",
         "null"
       ],
-      "description": "Surviving mutants that a person marked as equivalent: a change that cannot alter what the code does (spec 9.5). A mutant that survived, or that no test reached, and that matches a mark in all five of file, line_text, mutator, original and replacement, does not count in the catch rate. exhibit check reads the marks from the base commit, as it reads the rest of this file, so a change to them needs a person. Copy each of the five values as the quoted JSON string that evidence.json gives, so YAML reads it as the same text.",
+      "description": "Surviving mutants that a person marked as equivalent: a change that cannot alter what the code does (spec 9.5). A mutant that survived, or that no test reached, and that matches a mark in all five of file, line_text, mutator, original and replacement, does not count in the catch rate. exhibit check reads the marks from the base commit, as it reads the rest of this file, so a change to them needs a person. Copy each of the five values as the quoted JSON string that evidence.json gives, so YAML reads it as the same text. Two marks with the same five fields are an error.",
       "items": {
         "type": "object",
         "additionalProperties": false,
