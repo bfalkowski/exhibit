@@ -31,7 +31,7 @@ const post = (url, body, headers = { 'content-type': 'application/json' }) => fe
 async function started(t) {
   const cwd = folderWithHistory(t);
   const session = await createReviewSession({ cwd, now: () => new Date('2026-11-21T10:00:00Z') });
-  await session.prepared;
+  await session.ready();
   const server = await startReviewServer(session);
   t.after(() => server.close());
   return { cwd, server };
@@ -156,19 +156,69 @@ test('after Finish, the command leaves no SIGINT listener behind', async (t) => 
   assert.equal(signals.listenerCount('SIGINT'), 0);
 });
 
-test('--review with every defect labeled starts no page, and --no-open needs --review', async (t) => {
+// A browser opener for label(): `url` resolves with the page's address when label() opens it.
+function opener() {
+  let open;
+  const url = new Promise((resolve) => { open = resolve; });
+  return { url, openBrowser: (address) => open(address) };
+}
+
+// The page's address, or the reason label() ended before it opened the page, so a test fails at
+// once and never waits forever.
+const pageUrl = (page, run) => Promise.race([page.url, run.then(() => { throw new Error('exhibit label ended before it opened the review page'); })]);
+
+// A labels line for the shop fixture that keeps the PRs `introducing`. SZZ links D-012 to PRs 1
+// and 11, D-007 to PRs 2 and 3, and D-006 to PR 1.
+const shopLine = (id, introducing) => ({ id, fix_pr: Number(id.slice(2)), introducing_prs: introducing, rejected_prs: [], code: 'x', category: 'y', would_have_caught: 'z', labeled_by: 'person', szz_link_rejected: false, known_at_review: null, labeled_at: '2026-11-01T00:00:00.000Z' });
+const writeShopLines = (cwd, lines) => writeFileSync(join(cwd, '.exhibit', 'labels.jsonl'), lines.map((line) => JSON.stringify(line) + '\n').join(''));
+
+test('--review with every defect labeled and every link answered starts no page, and --no-open needs --review', async (t) => {
   const cwd = folderWithHistory(t);
-  const lines = ['D-012', 'D-007', 'D-006'].map((id) => JSON.stringify({ id, fix_pr: Number(id.slice(2)), introducing_prs: [], rejected_prs: [], code: 'x', category: 'y', would_have_caught: 'z', labeled_by: 'person', szz_link_rejected: false, known_at_review: null, labeled_at: '2026-11-01T00:00:00.000Z' }));
-  writeFileSync(join(cwd, '.exhibit', 'labels.jsonl'), lines.join('\n') + '\n');
+  writeShopLines(cwd, [shopLine('D-012', [1, 11]), shopLine('D-007', [2, 3]), shopLine('D-006', [1])]);
   let out = '';
   const opened = [];
   await label(['--review'], { cwd, env: {}, stdout: { write: (text) => { out += text; } }, signals: new EventEmitter(), openBrowser: (url) => opened.push(url) });
   assert.deepEqual(opened, []);
-  assert.match(out, /^Every escaped defect has a code already/);
-  // Those lines keep and reject no link, so each SZZ link is new. The page does not ask about new
-  // links, so it says where to answer them.
-  assert.match(out, /3 labeled defects have new SZZ links that nobody kept or rejected yet\. Run exhibit label without --review to answer them\./);
+  assert.equal(out, 'Every escaped defect has a code already. The labels are in .exhibit/labels.jsonl.\n');
   await assert.rejects(label(['--no-open'], { cwd, env: {}, stdout: { write() {} } }), /--no-open works only with --review/);
+});
+
+test('--review asks about the new links of a labeled defect, writes them into its line, and counts them', async (t) => {
+  const cwd = folderWithHistory(t);
+  // D-012 was labeled when SZZ linked it only to PR 1, so PR 11 is a new link.
+  writeShopLines(cwd, [shopLine('D-012', [1]), shopLine('D-007', [2, 3]), shopLine('D-006', [1])]);
+  const signals = new EventEmitter();
+  const page = opener();
+  let out = '';
+  let err = '';
+  const run = label(['--review', '--json'], { cwd, env: {}, stdout: { write: (text) => { out += text; } }, stderr: { write: (text) => { err += text; } }, signals, openBrowser: page.openBrowser });
+  const url = await pageUrl(page, run);
+  assert.match(err, /^1 labeled defect has new SZZ links\. Answer it on the review page:/);
+  const state = await (await fetch(`${url}api/state`)).json();
+  assert.deepEqual(state.items.map((item) => [item.id, item.kind, item.links.map((link) => link.pr)]), [['D-012', 'relink', [11]]]);
+  await post(`${url}api/seen`, { id: 'D-012' });
+  const saved = await post(`${url}api/answer`, { id: 'D-012', action: 'save', rejected_prs: [] });
+  assert.equal(saved.status, 200);
+  await post(`${url}api/finish`, {});
+  await run;
+  assert.deepEqual(JSON.parse(out), { shown: 1, labeled: 0, skipped: 0, open: 0, relinked: 1, new_links: 0, output: '.exhibit/labels.jsonl' });
+  assert.deepEqual(readLabels(cwd), [shopLine('D-012', [1, 11]), shopLine('D-007', [2, 3]), shopLine('D-006', [1])]);
+});
+
+test('without --json, the end of a --review run says how many labeled defects still have new links', async (t) => {
+  const cwd = folderWithHistory(t);
+  writeShopLines(cwd, [shopLine('D-012', [1]), shopLine('D-007', [2])]);
+  const signals = new EventEmitter();
+  const page = opener();
+  let out = '';
+  const run = label(['--review'], { cwd, env: {}, stdout: { write: (text) => { out += text; } }, signals, openBrowser: page.openBrowser });
+  const url = await pageUrl(page, run);
+  assert.match(out, /^1 escaped defect has no code yet, and 2 labeled defects have new SZZ links\. Answer them on the review page:/);
+  await post(`${url}api/answer`, { id: 'D-012', action: 'save', rejected_prs: [11] });
+  signals.emit('SIGINT');
+  await run;
+  assert.match(out, /Answered the new links of 1 labeled defect\. 1 labeled defect still has new SZZ links\. Run exhibit label again to answer them\./);
+  assert.doesNotMatch(out, /without --review/);
 });
 
 test('when a labeled line changes while its new link is asked, the terminal never says it was saved', async (t) => {

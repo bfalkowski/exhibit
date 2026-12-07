@@ -436,6 +436,26 @@ test('the base and head runs give the base error, not a throw, when only the bas
   assertNoWorktreeLeft(fixture);
 });
 
+// Each side keeps which tests the JUnit file gave a file for, also through the second run that a
+// failing test starts. failing-before uses it, whatever the file is named (spec 9.4).
+test('each side keeps the names of the tests that the JUnit file gave a file for', async (t) => {
+  const fixture = buildRepo(t);
+  fixture.branch('junit', {
+    'scripts/junit.xml': `<testsuites><testsuite name="s">
+<testcase file="checks/smoke.js" classname="test" name="d"/>
+<testcase classname="test" name="e"/>
+<testcase file="checks/smoke.js" classname="test" name="f"><failure message="no"/></testcase>
+</testsuite></testsuites>
+`
+  });
+  const sha = fixture.git('rev-parse', 'junit').trim();
+  const runs = await runTestsOnBaseAndHead({ cwd: fixture.repo, base: sha, head: sha, settings: { test_command: 'cp scripts/junit.xml .exhibit/junit.xml', test_results: '.exhibit/junit.xml' } });
+  assert.deepEqual([...runs.head], [['checks/smoke.js > test > d', 'passed'], ['test > e', 'passed'], ['checks/smoke.js > test > f', 'failed']]);
+  assert.deepEqual([...runs.head.withFile].sort(), ['checks/smoke.js > test > d', 'checks/smoke.js > test > f']);
+  assert.deepEqual([...runs.base.withFile].sort(), ['checks/smoke.js > test > d', 'checks/smoke.js > test > f']);
+  assertNoWorktreeLeft(fixture);
+});
+
 test('a base run past the time limit gives no error: tests-before-after is judged by the head, and the base counts only tests that finished', async (t) => {
   const fixture = buildRepo(t);
   // Only the head has scripts/test.sh, so the command hangs on the base and runs the tests on the

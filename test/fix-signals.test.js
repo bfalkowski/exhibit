@@ -214,6 +214,26 @@ test('pr: adds to the other signals, and the first match in the list is recorded
   assert.deepEqual(classifyFix(pr({ number: 5, labels: ['bug'] }), ['pr:96', 'label:bug']), { fix: true, fix_signal: 'label:bug' });
 });
 
+test('not_pr: makes the PR with that number no fix, wherever it is in the list and whatever else matches', () => {
+  // Exhibit's own PRs 91, 159 and 216 are features whose titles start with "N: Fix signal".
+  const feature = pr({ number: 91, title: '91: Fix signals: add pr:', labels: ['bug'], branch: 'fix/signals' });
+  const signals = ['label:bug', 'title_after_key:fix', 'branch:fix/', 'pr:91'];
+  assert.deepEqual(classifyFix(feature, signals), { fix: true, fix_signal: 'label:bug' });
+  assert.deepEqual(classifyFix(feature, [...signals, 'not_pr:91']), notFix);
+  assert.deepEqual(classifyFix(feature, ['not_pr:91', ...signals]), notFix);
+  assert.deepEqual(classifyFix(pr({ number: 91, title: 'Revert "Add a page"' }), ['revert', 'not_pr:91']), notFix);
+});
+
+test('not_pr: changes no other PR, and never is a fix signal itself', () => {
+  const signals = ['title_after_key:fix', 'not_pr:91', 'not_pr:159'];
+  assert.deepEqual(classifyFix(pr({ number: 192, title: '192: Fix the crash' }), signals), { fix: true, fix_signal: 'title_after_key:fix' });
+  for (const number of [9, 910, 1, 159]) {
+    assert.deepEqual(classifyFix(pr({ number, title: 'Add a page' }), ['not_pr:91', 'not_pr:159']), notFix, `PR ${number}`);
+  }
+  // A PR with no number, as exhibit check without --pr gives, is never excluded.
+  assert.deepEqual(classifyFix({ title: 'Fix the crash', labels: [], branch: 'topic' }, ['title:fix', 'not_pr:91']), { fix: true, fix_signal: 'title:fix' });
+});
+
 test('a PR with no matching signal is not a fix', () => {
   assert.deepEqual(classifyFix(pr({}), DEFAULT_FIX_SIGNALS), notFix);
 });
@@ -329,4 +349,13 @@ test('withOldNames asks the forge nothing when the answer does not need it', asy
   const current = pr({ title: 'Take back', body: 'Reverts NewOwner/Widgets#12\nReverts oldowner/widgets#13', repo: 'newowner/widgets' });
   assert.equal(await withOldNames(current, ['revert'], forge), current, 'the body names the current name');
   assert.deepEqual(forge.asked, []);
+});
+
+test('withOldNames asks the forge nothing for a PR that a not_pr: signal names', async () => {
+  const forge = renamedForge('newowner/widgets', ['oldowner/widgets']);
+  const back = pr({ number: 7, title: 'Take back the cache', body: 'Reverts OldOwner/Widgets#12', repo: 'newowner/widgets' });
+  assert.deepEqual(await withOldNames(back, ['revert', 'not_pr:7'], forge), back);
+  assert.deepEqual(forge.asked, []);
+  // Another PR still gets its old names.
+  assert.deepEqual((await withOldNames(back, ['revert', 'not_pr:8'], forge)).oldNames, ['oldowner/widgets']);
 });

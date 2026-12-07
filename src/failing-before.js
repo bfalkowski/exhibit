@@ -21,8 +21,9 @@ export function isTestPath(path) {
 // - the PR added or changed it: its file is one of the PR's test files, or its name is not in the
 //   plain base run. A test in a file the PR did not change can fail by chance in the run with the
 //   PR's test files, for example a slow test on a busy machine, so a changed result does not make
-//   it the PR's. Only when the name gives no file (Node 20) does a changed result count: then it is
-//   the one sign of a test that the PR changed in a file the base already had.
+//   it the PR's. Only when the head's JUnit file gives no file for the test (Node 20) does a
+//   changed result count: then it is the one sign of a test that the PR changed in a file the base
+//   already had. Any file counts, also one not named like a test, such as checks/smoke.js.
 // - it fails in the run with the PR's test files, or its file could not load there. A file that
 //   cannot load, for example because it imports a module the base lacks, shows as one failed test
 //   case named after the file, as node:test writes it. The tests in that file then do not run.
@@ -101,10 +102,11 @@ export async function failingBefore(requirement, context) {
     const onBase = overlay.get(name);
     // With nothing loaded, a test that has no result there gives nothing to compare with the
     // plain base run.
-    // A changed result counts only for a name that gives no file (Node 20). A name that gives a
-    // file other than the PR's is in a file the PR did not change, so its result changed by chance.
+    // A changed result counts only for a test that the head's JUnit file gives no file for (Node
+    // 20). A test with a file other than the PR's is in a file the PR did not change, so its result
+    // changed by chance.
     // The same holds for a test that had not finished in a run that passed the time limit.
-    const theirs = file !== undefined || !runs.base.has(name) || (!namesAFile(name) && !((nothingLoaded || timedOut) && onBase === undefined) && runs.base.get(name) !== onBase);
+    const theirs = file !== undefined || !runs.base.has(name) || (!runs.head.withFile.has(name) && !((nothingLoaded || timedOut) && onBase === undefined) && runs.base.get(name) !== onBase);
     if (!theirs) continue;
     if (onBase === 'failed') {
       tests.push({ name, on_base: 'failed' });
@@ -177,13 +179,6 @@ function prTestFiles(files, head) {
 function namesFile(name, file) {
   const last = name.split(' > ').at(-1);
   return last === file || last.endsWith(`/${file}`);
-}
-
-// Says whether a test's name starts with its file, as the JUnit file of node:test gives it from
-// Node 22 on. Node 20 gives a classname such as `test` there, which does not look like a test file.
-function namesAFile(name) {
-  const first = name.split(' > ')[0];
-  return name.includes(' > ') && isTestPath(first);
 }
 
 function namesWith(tests, status) {
