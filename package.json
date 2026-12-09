@@ -6,20 +6,24 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "exhibit": "bin/exhibit.js"
+    "exhibit": "bin/exhibit.ts"
   },
   "scripts": {
     "test": "bun test --parallel --timeout=600000 test/",
     "lint": "bun --bun eslint .",
-    "secrets": "bun scripts/check-secrets.js --all"
+    "typecheck": "bun scripts/typecheck.ts",
+    "secrets": "bun scripts/check-secrets.ts --all"
   },
   "engines": {
     "bun": ">=1.4"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
+    "@types/bun": "1.4.4",
+    "@typescript-eslint/parser": "8.75.0",
     "eslint": "9.39.5",
-    "globals": "17.14.0"
+    "globals": "17.14.0",
+    "typescript": "6.0.3"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.5.0",

@@ -1,4 +1,4 @@
-// The preload that Exhibit's Bun test runner gives each test file it runs (src/bun-test-runner.js).
+// The preload that Exhibit's Bun test runner gives each test file it runs (src/bun-test-runner.ts).
 //
 // Stryker's instrumented code reads and writes a global object, named by STRYKER_NAMESPACE. This
 // file makes that object before the test file loads. When the process exits, it writes the object

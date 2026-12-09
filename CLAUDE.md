@@ -16,4 +16,4 @@ These rules apply to every session that works on Exhibit.
 
 ## Before you open a PR
 
-Run `bun run test` and `bun run lint`, and fix what they report. Exhibit runs on Bun only: there is no Node or npm here.
+Run `bun run test`, `bun run lint` and `bun run typecheck`, and fix what they report. Exhibit runs on Bun only: there is no Node or npm here. The code is TypeScript that Bun runs with no build step. Write new files as `.ts`. When you fix type errors in a file, lower its count in the same PR with `bun scripts/typecheck.ts --lower`. Never raise a count in `tsc-baseline.json`.

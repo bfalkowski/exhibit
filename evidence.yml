@@ -23,11 +23,11 @@ kinds:
       - tests-before-after
       - failing-before: { when: [fix] }
 
-  # The tests, the scripts, the workflows and the examples. Tests read the workflows and the
+  # The tests, the scripts, the workflows, the examples and the type check's settings. Tests read the workflows and the
   # examples, so the tests must pass. This is a kind, not the default: the default applies only
   # when no kind matches, so a PR that changes the docs and a test would skip the tests.
   tooling:
-    match: ["test/**", "test-support/**", "scripts/**", ".github/**", "examples/**", "eslint.config.js"]
+    match: ["test/**", "test-support/**", "scripts/**", ".github/**", "examples/**", "eslint.config.js", "tsconfig.json", "tsc-baseline.json"]
     risk: medium
     needs:
       - tests-before-after
@@ -38,7 +38,7 @@ kinds:
     match: ["README.md", "CLAUDE.md", "docs/**", "examples/**/*.md"]
     risk: low
     needs:
-      - probe: { name: links, run: "bun scripts/check-links.js README.md CLAUDE.md docs examples" }
+      - probe: { name: links, run: "bun scripts/check-links.ts README.md CLAUDE.md docs examples" }
 
 # Any other file, such as .gitignore or LICENSE.
 default:

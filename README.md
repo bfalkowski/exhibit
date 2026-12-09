@@ -2,7 +2,7 @@
 
 Every pull request brings its own evidence. Exhibit decides what evidence a PR needs, checks that the evidence is strong, and learns from each bug that gets through.
 
-**Status:** in development. A person makes a release by pushing a version tag such as `v0.1.0`, and the release workflow does the rest (docs/spec.md section 10, "Releases"). Exhibit runs on Bun 1.4 or later, with no Node: `bun install`, then `bun run test` and `bun run lint`. The last version on npm and Node is the tag `node-final`. CI runs both, and a secret scan, on every pull request and on every push to `main`. A red run on `main` means two merges clashed: each passed on its own, but not together. The fix is a PR that makes `main` green again.
+**Status:** in development. A person makes a release by pushing a version tag such as `v0.1.0`, and the release workflow does the rest (docs/spec.md section 10, "Releases"). Exhibit is TypeScript that runs on Bun 1.4 or later, with no Node and no build step: `bun install`, then `bun run test`, `bun run lint` and `bun run typecheck`. The last version on npm and Node is the tag `node-final`. CI runs all three, and a secret scan, on every pull request and on every push to `main`. A red run on `main` means two merges clashed: each passed on its own, but not together. The fix is a PR that makes `main` green again.
 
 What works today:
 

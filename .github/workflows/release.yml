@@ -8,7 +8,7 @@
 #
 # Before it makes the release, the job checks that the tag, package.json and exhibit --version name
 # the same version, runs lint and the tests, and installs Exhibit in a clean copy of the tagged
-# commit the way action.yml does, then runs it. test/release.test.js reads this file.
+# commit the way action.yml does, then runs it. test/release.test.ts reads this file.
 name: Release
 
 # Only a tag of the form v1.2.3. Not v0, the major tag that this workflow moves itself, and not a
@@ -62,7 +62,7 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - name: Check that package.json and exhibit --version match the tag
-        run: bun scripts/check-version.js "$TAG"
+        run: bun scripts/check-version.ts "$TAG"
 
       - run: bun run lint
 
@@ -76,7 +76,7 @@ jobs:
           mkdir "$RUNNER_TEMP/exhibit"
           git archive "$GITHUB_SHA" | tar -x -C "$RUNNER_TEMP/exhibit"
           (cd "$RUNNER_TEMP/exhibit" && bun install --frozen-lockfile --production --ignore-scripts)
-          bun scripts/check-version.js "$TAG" "$RUNNER_TEMP/exhibit"
+          bun scripts/check-version.ts "$TAG" "$RUNNER_TEMP/exhibit"
 
       # The notes say how to pin this release. GitHub adds the list of merged PRs after them.
       - name: Make the release
