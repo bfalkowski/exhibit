@@ -163,8 +163,10 @@ test('a time-out is failed, not an error, when macOS answers EPERM for a group o
 
 // stopAllGroups sets state that lasts for the whole process, so this test runs it in a process of
 // its own. runInGroup first opens the log file, and only then starts the command. A stop that
-// comes while the file opens must still keep the command from running.
-test('stopAllGroups during the log file open keeps the command from starting', (t) => {
+// comes while the file opens must still keep the command from running. It must also close the
+// log file: Bun ends the process when it collects a file handle that is still open, so the script
+// asks for a full collection before it exits.
+test('stopAllGroups during the log file open keeps the command from starting, and closes the log file', (t) => {
   const { dir } = setup(t);
   const marker = join(dir, 'ran');
   const probeModule = fileURLToPath(new URL('../src/probe.js', import.meta.url));
@@ -172,7 +174,7 @@ test('stopAllGroups during the log file open keeps the command from starting', (
     import { runInGroup, stopAllGroups } from ${JSON.stringify(probeModule)};
     runInGroup('echo ran > ' + ${JSON.stringify(marker)}, { cwd: ${JSON.stringify(dir)}, logFile: ${JSON.stringify(join(dir, 'output.log'))}, timeoutMs: 10000 });
     stopAllGroups();
-    setTimeout(() => process.exit(0), 500);
+    setTimeout(() => { Bun.gc(true); setTimeout(() => process.exit(0), 100); }, 400);
   `;
   execFileSync(process.execPath, ['--input-type=module', '-e', script]);
   assert.equal(existsSync(marker), false);

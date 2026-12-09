@@ -159,46 +159,58 @@ function unwatchGroup(kill) {
 // node:test. With it, a node:test run in the command sends its results to that parent run and
 // writes no JUnit file. Probes, test runs and mutation runs all start here, so all get the same
 // env.
+//
+// After a stop it never gives back a result, so nothing starts after it. It still closes the log
+// file first: Bun ends the whole process when it collects a file handle that is still open.
 export async function runInGroup(command, { cwd, logFile, timeoutMs, env = process.env, args = null }) {
   if (stopping) return new Promise(() => {});
   const log = logFile === null ? null : await open(logFile, 'w');
+  let result;
   try {
-    // The stop can come while the log file opens. Check again, so no command starts after it.
-    if (stopping) return await new Promise(() => {});
-    const output = log === null ? 'ignore' : log.fd;
-    const clean = { ...env };
-    delete clean.NODE_TEST_CONTEXT;
-    const options = { cwd, env: clean, detached: true, stdio: ['ignore', output, output] };
-    const child = args === null ? spawn(command, { ...options, shell: '/bin/sh' }) : spawn(command, args, options);
-    const killGroup = () => {
-      try {
-        process.kill(-child.pid, 'SIGKILL');
-      } catch (error) {
-        // ESRCH: the group has no process left. EPERM: on macOS, the group holds only zombies that
-        // the system has not yet cleaned up, so no live process is left either.
-        if (error.code !== 'ESRCH' && error.code !== 'EPERM') throw error;
-      }
-    };
-    if (child.pid !== undefined) watchGroup(killGroup);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killGroup();
-    }, timeoutMs);
-    try {
-      const { code, signal } = await new Promise((resolve, reject) => {
-        child.once('error', reject);
-        child.once('exit', (code, signal) => resolve({ code, signal }));
-      });
-      if (stopping) await new Promise(() => {});
-      return { code, signal, timedOut };
-    } finally {
-      clearTimeout(timer);
-      unwatchGroup(killGroup);
-      if (child.pid !== undefined) killGroup();
-    }
+    result = await runLogged(command, log, { cwd, timeoutMs, env, args });
   } finally {
     await log?.close();
+  }
+  if (result === STOPPED) return new Promise(() => {});
+  return result;
+}
+
+const STOPPED = Symbol('stopped');
+
+async function runLogged(command, log, { cwd, timeoutMs, env, args }) {
+  // The stop can come while the log file opens. Check again, so no command starts after it.
+  if (stopping) return STOPPED;
+  const output = log === null ? 'ignore' : log.fd;
+  const clean = { ...env };
+  delete clean.NODE_TEST_CONTEXT;
+  const options = { cwd, env: clean, detached: true, stdio: ['ignore', output, output] };
+  const child = args === null ? spawn(command, { ...options, shell: '/bin/sh' }) : spawn(command, args, options);
+  const killGroup = () => {
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+    } catch (error) {
+      // ESRCH: the group has no process left. EPERM: on macOS, the group holds only zombies that
+      // the system has not yet cleaned up, so no live process is left either.
+      if (error.code !== 'ESRCH' && error.code !== 'EPERM') throw error;
+    }
+  };
+  if (child.pid !== undefined) watchGroup(killGroup);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    killGroup();
+  }, timeoutMs);
+  try {
+    const { code, signal } = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('exit', (code, signal) => resolve({ code, signal }));
+    });
+    if (stopping) return STOPPED;
+    return { code, signal, timedOut };
+  } finally {
+    clearTimeout(timer);
+    unwatchGroup(killGroup);
+    if (child.pid !== undefined) killGroup();
   }
 }
 
