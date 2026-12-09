@@ -32,7 +32,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
-      - run: bun scripts/check-secrets.js --all
+      - run: bun scripts/check-secrets.ts --all
 
   test:
     name: Lint and test
@@ -47,7 +47,8 @@ jobs:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
       - run: bun run lint
-      # mutmut and pytest for the tests that run mutmut for real (test/mutmut.test.js). Exhibit's
+      - run: bun run typecheck
+      # mutmut and pytest for the tests that run mutmut for real (test/mutmut.test.ts). Exhibit's
       # mutmut driver needs mutmut 3.8.1 exactly (docs/spec.md section 9.5).
       - run: python3 -m venv "$RUNNER_TEMP/mutmut" && "$RUNNER_TEMP/mutmut/bin/pip" install --quiet mutmut==3.8.1 pytest==9.2.0
       - run: bun run test
