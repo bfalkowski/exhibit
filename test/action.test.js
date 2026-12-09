@@ -11,7 +11,7 @@ import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
 
 // The GitHub Action (spec 10) must stay a thin wrapper: action.yml maps inputs to CLI flags, and
 // the CLI's exit code is the step's exit code. These tests read action.yml and run its own shell
-// script, with a stand-in node that records its arguments, or with the real CLI on a small repo.
+// script, with a stand-in bun that records its arguments, or with the real CLI on a small repo.
 
 dropGitEnv();
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -52,7 +52,7 @@ test('each input reaches the run step only as an env variable, never pasted into
 
 test('no step decides anything: the steps are install, run, summary and upload, and each condition is only the command', () => {
   assert.deepEqual(action.runs.steps.map((step) => step.name), ['Install Exhibit', 'Run exhibit ${{ inputs.command }}', 'Show the summary', 'Upload the exhibit']);
-  assert.equal(action.runs.steps[0].run, 'npm ci --omit=dev --ignore-scripts --no-audit --no-fund');
+  assert.equal(action.runs.steps[0].run, 'bun install --frozen-lockfile --production --ignore-scripts');
   assert.equal(summaryStep.run, 'cat .exhibit/summary.md >> "$GITHUB_STEP_SUMMARY"');
   const conditions = action.runs.steps.map((step) => step.if ?? null);
   assert.deepEqual(conditions, [null, null, "${{ !cancelled() && inputs.command == 'check' }}", "${{ !cancelled() && inputs.command == 'check' }}"]);
@@ -63,10 +63,10 @@ test('no step decides anything: the steps are install, run, summary and upload, 
   assert.equal(upload.with['include-hidden-files'], true);
   assert.deepEqual(upload.with.path.trim().split('\n'), ['.exhibit/evidence.json', '.exhibit/summary.md', '.exhibit/probes/', '.exhibit/tests/', '.exhibit/mutation/']);
   // The run step ends by handing over to the CLI, so its exit code is the step's exit code.
-  assert.match(runStep.run.trimEnd(), /\nexec node "\$GITHUB_ACTION_PATH\/bin\/exhibit\.js" "\$\{args\[@\]\}"$/);
+  assert.match(runStep.run.trimEnd(), /\nexec bun "\$GITHUB_ACTION_PATH\/bin\/exhibit\.js" "\$\{args\[@\]\}"$/);
 });
 
-// Runs the run step's script with bash. `node` is the first `node` on PATH, so a test can put a
+// Runs the run step's script with bash. `bun` is the first `bun` on PATH, so a test can put a
 // stand-in there.
 function runScript(script, { inputs = {}, env = {}, cwd, pathDir }) {
   const all = { command: 'check', policy: '', 'data-branch': '', comment: 'false', enforce: 'false', ...inputs };
@@ -86,7 +86,7 @@ function runScript(script, { inputs = {}, env = {}, cwd, pathDir }) {
       GITHUB_REPOSITORY: 'owner/name',
       GITHUB_ACTION_PATH: root,
       ...env,
-      // Last, so the stand-in node always comes first.
+      // Last, so the stand-in bun always comes first.
       PATH: `${pathDir}${delimiter}${env.PATH ?? process.env.PATH}`,
       // A real token could reach GitHub if the stand-in were missed. This one is refused offline.
       HTTPS_PROXY: 'http://127.0.0.1:9'
@@ -94,13 +94,13 @@ function runScript(script, { inputs = {}, env = {}, cwd, pathDir }) {
   });
 }
 
-// A stand-in node that writes its arguments to a file, one on each line, and exits with STUB_EXIT.
-function stubNode(t) {
+// A stand-in bun that writes its arguments to a file, one on each line, and exits with STUB_EXIT.
+function stubBun(t) {
   const dir = mkdtempSync(join(tmpdir(), 'exhibit-action-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const args = join(dir, 'args');
-  writeFileSync(join(dir, 'node'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${args}'\nexit "\${STUB_EXIT:-0}"\n`);
-  chmodSync(join(dir, 'node'), 0o755);
+  writeFileSync(join(dir, 'bun'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${args}'\nexit "\${STUB_EXIT:-0}"\n`);
+  chmodSync(join(dir, 'bun'), 0o755);
   const map = (inputs, env = {}) => {
     rmSync(args, { force: true });
     const run = runScript(runStep.run, { inputs, env, cwd: dir, pathDir: dir });
@@ -112,7 +112,7 @@ function stubNode(t) {
 const bin = join(root, 'bin', 'exhibit.js');
 
 test('check maps policy to --policy and enforce false to --shadow, with the PR from the event', (t) => {
-  const map = stubNode(t);
+  const map = stubBun(t);
   // An empty policy input passes no --policy, so a missing evidence.yml stays an empty policy.
   assert.deepEqual(map({}).argv, [bin, 'check', '--pr', '7', '--repo', 'owner/name', '--shadow']);
   assert.deepEqual(map({ enforce: 'true', policy: 'ci/policy.yml' }).argv, [bin, 'check', '--pr', '7', '--repo', 'owner/name', '--policy', 'ci/policy.yml']);
@@ -122,7 +122,7 @@ test('check maps policy to --policy and enforce false to --shadow, with the PR f
 });
 
 test('publish maps data-branch, comment and enforce to their flags, each on its own', (t) => {
-  const map = stubNode(t);
+  const map = stubBun(t);
   // --pr and --repo let publish post the error on the PR when the check wrote no evidence.json.
   // With --head too, publish stores only an exhibit for the PR event's repo, PR and head.
   const event = ['--pr', '7', '--repo', 'owner/name', '--head', 'f'.repeat(40)];
@@ -136,12 +136,12 @@ test('publish maps data-branch, comment and enforce to their flags, each on its 
 });
 
 test('the step exits with the exit code of the CLI', (t) => {
-  const map = stubNode(t);
+  const map = stubBun(t);
   for (const code of [0, 1, 2]) assert.equal(map({ enforce: 'true' }, { STUB_EXIT: String(code) }).run.status, code);
 });
 
 test('a bad command, comment or enforce fails the step with exit 2 and runs nothing', (t) => {
-  const map = stubNode(t);
+  const map = stubBun(t);
   for (const [inputs, message] of [
     [{ command: 'trace' }, 'The input command must be check or publish, not "trace".'],
     [{ enforce: 'yes' }, 'The input enforce must be true or false, not "yes".'],
@@ -189,8 +189,8 @@ function realRepo(t) {
     recordPull(git('rev-parse', 'HEAD').trim());
     git('checkout', '-q', head);
   };
-  writeFileSync(join(binDir, 'node'), `#!/bin/sh\nexec '${process.execPath}' --import '${preload}' "$@"\n`);
-  chmodSync(join(binDir, 'node'), 0o755);
+  writeFileSync(join(binDir, 'bun'), `#!/bin/sh\nexec '${process.execPath}' --import '${preload}' "$@"\n`);
+  chmodSync(join(binDir, 'bun'), 0o755);
   const stepSummary = join(dir, 'step-summary.md');
   const env = { ...gitEnv(home), EXHIBIT_TEST_FIXTURE: fixture, GITHUB_STEP_SUMMARY: stepSummary };
   const runAction = (inputs) => {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { BUN_FLAGS } from './bun-flags.js';
 import { matchesGlob } from './classify.js';
 import { lostErrorPaths } from './error-paths.js';
 import { isTestPath } from './failing-before.js';
@@ -31,7 +32,8 @@ const STRYKER_FILE = /\.(js|mjs|cjs|jsx|ts|mts|cts|tsx)$/;
 // The mutmut adapter mutates Python (src/mutmut.js).
 const NO_ADAPTER = /\.(go|rb|java|kt|scala|rs|cs|php|swift|c|cc|cpp|h|hpp)$/;
 const STRYKER_BIN = join(dirname(require.resolve('@stryker-mutator/core/package.json')), 'bin', 'stryker.js');
-const TAP_RUNNER = fileURLToPath(import.meta.resolve('@stryker-mutator/tap-runner'));
+const BUN_RUNNER = fileURLToPath(new URL('./bun-test-runner.js', import.meta.url));
+const BUN_SHIM = fileURLToPath(new URL('./stryker-bun-shim.js', import.meta.url));
 const REPORTER = fileURLToPath(new URL('./stryker-reporter.js', import.meta.url));
 
 // The statuses that Stryker gives a mutant, and how Exhibit counts each one (spec 9.5). A timeout
@@ -132,7 +134,7 @@ export function withTwinValues(result, twins) {
 // 2. A changed code file in a language that no adapter covers makes the requirement skipped.
 //    With no changed line of JavaScript, TypeScript or Python, it is met: there is nothing to
 //    mutate.
-// 3. In a clean worktree of the head, it runs settings.mutation_setup, such as `npm ci`.
+// 3. In a clean worktree of the head, it runs settings.mutation_setup, such as `bun install --frozen-lockfile`.
 // 4. Stryker mutates the JavaScript and TypeScript files (strykerRun), in a random order that the
 //    head SHA fixes, and mutmut the Python files (mutmutRun). Each run stops when
 //    settings.mutation_budget_seconds runs out.
@@ -160,7 +162,7 @@ async function mutationRun({ cwd, base, head, settings, env }, { runStryker, run
   const forMutmut = mutated.filter((file) => PYTHON_FILE.test(file.path));
   if (forStryker.length > 0 && testGlobs.length === 0) {
     return fixed('missing', { reason: 'The policy has no settings.mutation_test_files.', mutated },
-      'The policy needs mutation evidence, but evidence.yml does not say where the tests are. Set settings.mutation_test_files to globs of the test files, such as ["test/**/*.test.js"], and settings.mutation_setup to the command that installs what they need, such as "npm ci".');
+      'The policy needs mutation evidence, but evidence.yml does not say where the tests are. Set settings.mutation_test_files to globs of the test files, such as ["test/**/*.test.js"], and settings.mutation_setup to the command that installs what they need, such as "bun install --frozen-lockfile".');
   }
 
   const budgetSeconds = settings.mutation_budget_seconds ?? DEFAULT_MUTATION_BUDGET_SECONDS;
@@ -671,10 +673,11 @@ async function isFile(path) {
   }
 }
 
-// Runs Stryker in `root` on the `mutate` ranges, such as "src/a.js:3-5", with the tap test runner
-// on `testFiles`, and per-test coverage. The tap runner runs each test file with node in a process
-// of its own, and per-test coverage records which test files ran each mutant's code, so a mutant
-// runs only those files. A test file counts as one test.
+// Runs Stryker on Bun in `root` on the `mutate` ranges, such as "src/a.js:3-5", with Exhibit's Bun
+// test runner on `testFiles`, and per-test coverage. The runner runs each test file with bun test
+// in a process of its own (src/bun-test-runner.js), and per-test coverage records which test files
+// ran each mutant's code, so a mutant runs only those files. A test file counts as one test.
+// Stryker starts with src/stryker-bun-shim.js as a preload, for the two steps that need it on Bun.
 //
 // Exhibit's reporter puts the mutants in a random order that `seed` fixes, after Stryker's
 // coverage run, so one coverage run serves the whole order.
@@ -698,12 +701,13 @@ export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds
     const configFile = join(dir, 'stryker.config.json');
     await writeFile(resultsFile, '');
     await writeFile(configFile, JSON.stringify({
-      testRunner: 'tap',
-      tap: { testFiles },
+      testRunner: 'bun-file',
+      bunFiles: { testFiles },
+      testRunnerNodeArgs: BUN_FLAGS,
       coverageAnalysis: 'perTest',
       mutate,
       reporters: ['exhibit'],
-      plugins: [TAP_RUNNER, REPORTER],
+      plugins: [BUN_RUNNER, REPORTER],
       tempDirName: '.stryker-tmp',
       cleanTempDir: 'always',
       incremental: false,
@@ -724,7 +728,7 @@ export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds
       ...(dryRunTimeoutMinutes === undefined ? {} : { dryRunTimeoutMinutes })
     }, null, 2));
     const outcome = await runInGroup(process.execPath, {
-      args: [STRYKER_BIN, 'run', configFile],
+      args: [...BUN_FLAGS, '--preload', BUN_SHIM, STRYKER_BIN, 'run', configFile],
       cwd: root,
       env: { ...env, EXHIBIT_MUTANTS_FILE: resultsFile, ...(seed ? { EXHIBIT_MUTANT_SEED: seed } : {}), FORCE_COLOR: '0' },
       logFile,
@@ -742,8 +746,8 @@ const FIRST_RUN_FAILED = 'One or more tests failed in the initial test run:';
 // The tests that failed in Stryker's coverage run (its first step, which Stryker's log calls the
 // initial test run), as [{ test, message }], read from Stryker's log.
 // When a test fails there, Stryker logs the line FIRST_RUN_FAILED, then for each failed test a
-// line with a tab and its name, and a line with two tabs and what failed. The tap runner names a
-// test by its file, and gives the names of the failed tests in the file as what failed. A log
+// line with a tab and its name, and a line with two tabs and what failed. The Bun test runner names
+// a test by its file, and gives the names of the failed tests in the file as what failed. A log
 // without that line gives [].
 export function failedInFirstRun(log) {
   const lines = log.split('\n');
@@ -768,7 +772,7 @@ const LOG_LINE = /^\d\d:\d\d:\d\d \(\d+\) /;
 // The other two ways that Stryker's coverage run stops, read from Stryker's log:
 // { cause: 'timeout' } when the run took longer than Stryker's dryRunTimeoutMinutes, and
 // { cause: 'error', message } when a test file gave an error, for example because its process
-// died before the tap runner had its result. Stryker logs FIRST_RUN_TIMED_OUT, or
+// died before the Bun test runner had its result. Stryker logs FIRST_RUN_TIMED_OUT, or
 // FIRST_RUN_ERROR and then a line with a tab and the error. The error can go on over more lines,
 // up to the next line that starts with a time, as each line of Stryker's log does. Any other log
 // gives null.

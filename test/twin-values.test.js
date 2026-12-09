@@ -76,11 +76,11 @@ function writeLine(w) {
 
 test('twinValues joins the runs of each changed line across test files, and leaves out other lines', () => {
   const recorded = [
-    [{ url: '/r/src/days.js', line: 5, samples: [firstDays[0]] }, { url: '/r/src/days.js', line: 9, samples: firstDays }],
-    [{ url: 'file:///r/src/days.js', line: 5, samples: [firstDays[1]] }]
+    [{ file: 'src/days.js', line: 5, samples: [firstDays[0]] }, { file: 'src/days.js', line: 9, samples: firstDays }],
+    [{ file: 'src/days.js', line: 5, samples: [firstDays[1]] }]
   ];
   const texts = new Map([['src/days.js', ['function daysLeft(date) {', '', '', '', CANARY_LINE, '', '', '', CANARY_LINE, '}']]]);
-  const found = twinValues(recorded, [{ path: 'src/days.js', lines: [[4, 6]] }], texts, (url) => url.replace(/^(file:\/\/)?\/r\//, ''));
+  const found = twinValues(recorded, [{ path: 'src/days.js', lines: [[4, 6]] }], texts);
   assert.deepEqual(found.map(({ file, line, used }) => `${file}:${line} ${used}`), ['src/days.js:5 from[1]', 'src/days.js:5 from[2]', 'src/days.js:5 to[1]']);
   assert.equal(found[0].line_text, CANARY_LINE.trim());
 });

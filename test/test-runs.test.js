@@ -11,13 +11,13 @@ import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
 
 dropGitEnv();
 
-// Node 20's JUnit reporter writes no file for a test, so a test's name starts with its file only
-// on later Node versions. These helpers accept both.
-const NAME = (file, name) => new RegExp(`^(${file.replace(/[.]/g, '\\.')} > )?test > ${name}$`);
-const statusOf = (tests, name) => [...tests].find(([key]) => key.endsWith(`test > ${name}`))?.[1];
+// bun test's JUnit file gives each test its file and an empty classname, so a test's name is its
+// file and its own name.
+const NAME = (file, name) => new RegExp(`^${file.replace(/[.]/g, '\\.')} > ${name}$`);
+const statusOf = (tests, name) => [...tests].find(([key]) => key.endsWith(` > ${name}`))?.[1];
 
-const NODE_TESTS = `"${process.execPath}" --test --test-reporter=junit --test-reporter-destination=.exhibit/junit.xml`;
-const policy = (command = NODE_TESTS, results = '.exhibit/junit.xml') => `version: 3
+const BUN_TESTS = `"${process.execPath}" test --timeout=0 --reporter=junit --reporter-outfile=.exhibit/junit.xml`;
+const policy = (command = BUN_TESTS, results = '.exhibit/junit.xml') => `version: 3
 settings:
   test_command: ${JSON.stringify(command)}
   test_results: ${JSON.stringify(results)}
@@ -148,7 +148,7 @@ test('a test that fails once and then passes is flaky, and does not fail the req
 
 test('a test command that writes no JUnit file gives error, and verdict error', async (t) => {
   const fixture = buildRepo(t);
-  fixture.setBasePolicy(policy(NODE_TESTS, '.exhibit/elsewhere.xml'));
+  fixture.setBasePolicy(policy(BUN_TESTS, '.exhibit/elsewhere.xml'));
   const { code, evidence, requirement, gap } = await runCheck(fixture.repo, 'good');
   assert.equal(requirement.status, 'error');
   assert.match(gap.how_to_fix, /wrote no JUnit file at \.exhibit\/elsewhere\.xml/);
@@ -159,7 +159,7 @@ test('a test command that writes no JUnit file gives error, and verdict error', 
 
 test('each run of the test command writes its output to a log in .exhibit/tests', async (t) => {
   const fixture = buildRepo(t);
-  fixture.setBasePolicy(policy(`echo "out from $(git rev-parse --short HEAD)"; echo "err line" >&2; ${NODE_TESTS}`));
+  fixture.setBasePolicy(policy(`echo "out from $(git rev-parse --short HEAD)"; echo "err line" >&2; ${BUN_TESTS}`));
   const sha = (ref) => fixture.git('rev-parse', '--short', ref).trim();
   const logs = join(fixture.repo, '.exhibit', 'tests');
   // A log from an earlier check that this run does not write must not stay behind.
@@ -195,7 +195,7 @@ test('the gap of a second run that fails names the log of that run', async (t) =
   const fixture = buildRepo(t);
   // A test fails on the head, so the head runs again. The second run finds the mark of the first
   // one, and exits with no JUnit file.
-  fixture.setBasePolicy(policy(`if [ -f .exhibit/ran ]; then echo "second run broke"; exit 3; fi; touch .exhibit/ran; ${NODE_TESTS}`));
+  fixture.setBasePolicy(policy(`if [ -f .exhibit/ran ]; then echo "second run broke"; exit 3; fi; touch .exhibit/ran; ${BUN_TESTS}`));
   const { requirement, gap } = await runCheck(fixture.repo, 'broken');
   assert.equal(requirement.status, 'error');
   assert.match(gap.how_to_fix, /on the head \(exit code 3\).*Read its output in \.exhibit\/tests\/head-again\.log\./);
@@ -207,7 +207,7 @@ test('the run of the base with the PR\'s test files writes its own log, and its 
   // Only the base with the PR's test files has changes that git has staged: Exhibit checks out
   // the PR's test files there. So only that run fails: it exits 0 but writes no JUnit file. A run
   // that exits 0 with no results is an error there too, not a file that did not load.
-  const command = `if ! git diff --cached --quiet; then echo "base with the PR tests"; exit 0; fi; ${NODE_TESTS}`;
+  const command = `if ! git diff --cached --quiet; then echo "base with the PR tests"; exit 0; fi; ${BUN_TESTS}`;
   fixture.setBasePolicy(policy(command).replace('    - tests-before-after\n', '    - tests-before-after\n    - failing-before\n'));
   const { evidence } = await runCheck(fixture.repo, 'flaky');
   const gap = evidence.gaps.find((item) => item.type === 'failing-before');
@@ -225,7 +225,7 @@ test('a log that Exhibit cannot open is thrown as it is, not read as a command t
   mkdirSync(join(fixture.repo, '.exhibit', 'tests', 'base-first.log'), { recursive: true });
   const sha = (ref) => fixture.git('rev-parse', ref).trim();
   await assert.rejects(
-    runTestsOnBaseAndHead({ cwd: fixture.repo, base: sha('start'), head: sha('good'), settings: { test_command: NODE_TESTS, test_results: '.exhibit/junit.xml' } }),
+    runTestsOnBaseAndHead({ cwd: fixture.repo, base: sha('start'), head: sha('good'), settings: { test_command: BUN_TESTS, test_results: '.exhibit/junit.xml' } }),
     (error) => error.code === 'EISDIR' && error.name !== 'TestRunError'
   );
   assertNoWorktreeLeft(fixture);
@@ -243,9 +243,10 @@ test('a test command that is not found gives error, and verdict error', async (t
 });
 
 // Adds the branch hang, with a test that never ends, and sets the base policy's time limit to
-// `seconds`. node --test runs each test file in a child process. The hanging test writes the pid
-// of that child to the file that this gives back, so a test can see that Exhibit stopped the
-// children too, not only the shell.
+// `seconds`. The shell of the test command starts bun test as a child process. The hanging test
+// writes the pid of that child to the file that this gives back, so a test can see that Exhibit
+// stopped the children too, not only the shell. The test command gives bun test --timeout=0, so
+// bun test's own limit of 5 seconds for each test does not end the test first.
 function addHangBranch(fixture, seconds) {
   const pidFile = join(dirname(fixture.repo), 'hang.pid');
   const HANG_TEST = `import { test } from 'node:test';
@@ -347,7 +348,7 @@ test('a results path outside the worktree gives error, and Exhibit touches no fi
   const outside = join(dirname(fixture.repo), 'keep.xml');
   writeFileSync(outside, 'keep');
   for (const results of ['../keep.xml', outside, './', 'a/..//']) {
-    fixture.setBasePolicy(policy(NODE_TESTS, results));
+    fixture.setBasePolicy(policy(BUN_TESTS, results));
     const { code, requirement, gap } = await runCheck(fixture.repo, 'good');
     assert.equal(requirement.status, 'error');
     assert.match(gap.how_to_fix, /not a file inside the repo/);
@@ -363,7 +364,7 @@ test('the base run does not see the head, or changes in the checkout', async (t)
   // neither run sees it.
   writeFileSync(join(fixture.repo, 'src', 'math.js'), 'export const add = () => -1;\n');
   const sha = (ref) => fixture.git('rev-parse', ref).trim();
-  const runs = await runTestsOnBaseAndHead({ cwd: fixture.repo, base: sha('start'), head: sha('broken'), settings: { test_command: NODE_TESTS, test_results: '.exhibit/junit.xml' } });
+  const runs = await runTestsOnBaseAndHead({ cwd: fixture.repo, base: sha('start'), head: sha('broken'), settings: { test_command: BUN_TESTS, test_results: '.exhibit/junit.xml' } });
   assert.equal(statusOf(runs.base, 'add sums two numbers'), 'passed');
   assert.equal(statusOf(runs.head, 'add sums two numbers'), 'failed');
   assert.equal(statusOf(runs.base, 'add keeps zero'), 'passed');
@@ -373,7 +374,7 @@ test('the base run does not see the head, or changes in the checkout', async (t)
 
 // The PR adds the test tools: the base policy runs scripts/test.sh, which only the head has. So
 // the command cannot run on the base (sh exits 127), and runs on the head.
-const TOOLS = { 'scripts/test.sh': `${NODE_TESTS}\n` };
+const TOOLS = { 'scripts/test.sh': `${BUN_TESTS}\n` };
 const NO_BASE_RESULTS = /^the test command (could not run on the base: the shell could not find it \(exit code 127\)|wrote no JUnit file at \.exhibit\/junit\.xml on the base \(exit code 2\))$/;
 
 test('a test command that cannot run on the base only: tests-before-after is judged by the head, and keeps the base error', async (t) => {
@@ -479,7 +480,7 @@ test('a base run past the time limit keeps the tests that its JUnit file names a
   const fixture = buildRepo(t);
   // On the base, the tests run and write JUnit, and then the command hangs. Only the head has
   // scripts/test.sh, so it does not hang there.
-  fixture.setBasePolicy(policy(`if [ ! -f scripts/test.sh ]; then ${NODE_TESTS} test/; sleep 600; fi; sh scripts/test.sh`).replace('settings:\n', 'settings:\n  test_timeout_seconds: 5\n'));
+  fixture.setBasePolicy(policy(`if [ ! -f scripts/test.sh ]; then ${BUN_TESTS} test/; sleep 600; fi; sh scripts/test.sh`).replace('settings:\n', 'settings:\n  test_timeout_seconds: 5\n'));
   fixture.branch('tools', TOOLS);
   const { evidence, requirement } = await runCheck(fixture.repo, 'tools');
   assert.equal(requirement.status, 'met');

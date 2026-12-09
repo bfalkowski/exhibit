@@ -8,7 +8,7 @@
 
 // The commands that run a test suite. A section that names one of them, or the policy's own
 // test_command, shows a test run.
-const TEST_COMMANDS = ['npm test', 'npm run test', 'node --test', 'yarn test', 'pnpm test', 'pytest', 'go test', 'cargo test'];
+const TEST_COMMANDS = ['bun test', 'bun run test', 'npm test', 'npm run test', 'node --test', 'yarn test', 'pnpm test', 'pytest', 'go test', 'cargo test'];
 // The words of a failing-before claim (ticket 363): a test failed, and it was before the change.
 const FAILED = /\bfail(?:s|ed|ing|ures?)?\b|\btim(?:ed|es) out\b/g;
 const BEFORE = /\bbefore\b|\b(?:on|against) main\b|\bold\b|\bred\b|\bwithout (?:the|this|that|it)\b/;

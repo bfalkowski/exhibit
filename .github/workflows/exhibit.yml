@@ -40,9 +40,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      # The tests in evidence.yml run on Bun. The pinned release v0.1.0 runs on the runner's own
+      # Node, which GitHub's runners have.
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 20
+          bun-version: 1.4.4
 
       - name: Say why the publish job is skipped
         if: github.event.pull_request.head.repo.full_name != github.repository

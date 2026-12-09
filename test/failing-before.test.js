@@ -13,17 +13,17 @@ import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
 
 dropGitEnv();
 
-// Node 20's JUnit reporter writes no file for a test, so a test's name starts with its file only
-// on later Node versions. This accepts both.
-const NAME = (file, name) => new RegExp(`^(${file.replace(/[.]/g, '\\.')} > )?test > ${name}$`);
+// bun test's JUnit file gives each test its file and an empty classname, so a test's name is its
+// file and its own name.
+const NAME = (file, name) => new RegExp(`^${file.replace(/[.]/g, '\\.')} > ${name}$`);
 
 // Test results made by hand, as one run gives them. `withFile` names the tests whose JUnit test
 // case gave a file: by default all of them, as from Node 22 on. Node 20 gives none.
 const results = (entries, withFile = entries.map(([name]) => name)) => new TestResults(entries, withFile);
 
-const NODE_TESTS = `"${process.execPath}" --test --test-reporter=junit --test-reporter-destination=.exhibit/junit.xml test/*.test.js`;
+const BUN_TESTS = `"${process.execPath}" test --timeout=0 --reporter=junit --reporter-outfile=.exhibit/junit.xml test/*.test.js`;
 // A step that runs before the tests and stops the command when a test imports a file that is not
-// there, as `tsc && node --test` stops when a new test uses types that the base lacks. It writes no
+// there, as `tsc && bun test` stops when a new test uses types that the base lacks. It writes no
 // JUnit file then.
 const CHECK_IMPORTS = `import { existsSync, readdirSync, readFileSync } from 'node:fs';
 for (const name of readdirSync('test')) {
@@ -35,8 +35,8 @@ for (const name of readdirSync('test')) {
   }
 }
 `;
-const CHECKED_TESTS = `"${process.execPath}" scripts/check-imports.js && ${NODE_TESTS}`;
-// A type check that runs after the tests, as in `node --test && tsc --noEmit`. It exits 2 when a
+const CHECKED_TESTS = `"${process.execPath}" scripts/check-imports.js && ${BUN_TESTS}`;
+// A type check that runs after the tests, as in `bun test && tsc --noEmit`. It exits 2 when a
 // test names a types file, in a "// types: PATH" line, that is not there.
 const CHECK_TYPES = `import { existsSync, readdirSync, readFileSync } from 'node:fs';
 for (const name of readdirSync('test')) {
@@ -48,7 +48,7 @@ for (const name of readdirSync('test')) {
   }
 }
 `;
-const TYPED_TESTS = `${NODE_TESTS} && "${process.execPath}" scripts/check-types.js`;
+const TYPED_TESTS = `${BUN_TESTS} && "${process.execPath}" scripts/check-types.js`;
 // A runner that skips the test files that cannot load, runs the rest, and then fails. So its
 // JUnit file holds only the tests of the files that loaded, and no failed test.
 const LOADABLE = `import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -60,7 +60,7 @@ for (const name of readdirSync('test')) {
 }
 process.exit(missing ? 2 : 0);
 `;
-const LOADABLE_TESTS = `"${process.execPath}" scripts/loadable.js > .exhibit/loadable.txt; ok=$?; "${process.execPath}" --test --test-reporter=junit --test-reporter-destination=.exhibit/junit.xml $(cat .exhibit/loadable.txt) && exit $ok`;
+const LOADABLE_TESTS = `"${process.execPath}" scripts/loadable.js > .exhibit/loadable.txt; ok=$?; "${process.execPath}" test --timeout=0 --reporter=junit --reporter-outfile=.exhibit/junit.xml $(cat .exhibit/loadable.txt) && exit $ok`;
 const POLICY = (command) => `version: 3
 settings:
   test_command: ${JSON.stringify(command)}
@@ -92,7 +92,7 @@ test('double is checked once', () => {
 // A repo with the bug on main (tag start), and one branch for each case. A branch whose name
 // starts with fix/ is a fix by the default fix signals.
 // `command` is the policy's test command. `more(dir)` gives more files for the start commit.
-function buildRepo(t, command = NODE_TESTS, more = () => ({})) {
+function buildRepo(t, command = BUN_TESTS, more = () => ({})) {
   const dir = mkdtempSync(join(tmpdir(), 'exhibit-failing-before-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const home = join(dir, 'home');
@@ -283,7 +283,7 @@ test('with no file in the names, a PR test that has no result counts as not load
 test('a test command that stops the run on the base with the PR\'s tests only once is flaky there, so a person must check', async (t) => {
   // Only the base with the PR's test files has changes that git has staged. There the command
   // stops before it writes JUnit on its first run only.
-  const fixture = buildRepo(t, `if ! git diff --cached --quiet && [ ! -e stop.mark ]; then touch stop.mark; exit 2; fi; ${NODE_TESTS}`);
+  const fixture = buildRepo(t, `if ! git diff --cached --quiet && [ ! -e stop.mark ]; then touch stop.mark; exit 2; fi; ${BUN_TESTS}`);
   const { evidence, requirement, gap } = await runCheck(fixture.repo, 'fix/new-test');
   assert.equal(requirement.status, 'missing');
   assert.deepEqual(requirement.details.tests, []);
@@ -339,7 +339,7 @@ test('the load stays low', () => {
 `;
 
 test('a test the PR did not change that fails only on the base with the PR\'s tests does not count when its name gives its file', async (t) => {
-  const fixture = buildRepo(t, NODE_TESTS, (dir) => ({ 'test/load.test.js': LATER_FAILS(join(dir, 'runs.txt')) }));
+  const fixture = buildRepo(t, BUN_TESTS, (dir) => ({ 'test/load.test.js': LATER_FAILS(join(dir, 'runs.txt')) }));
   const { evidence, requirement } = await runCheck(fixture.repo, 'fix/weak-test');
   assert.deepEqual(requirement.details.test_files, ['test/double.test.js']);
   assert.deepEqual(evidence.flaky_tests, []);
@@ -356,9 +356,9 @@ test('a test the PR did not change that fails only on the base with the PR\'s te
 });
 
 // The same case in a file that is not named like a test, as when the command runs
-// node --test checks/*.js. From Node 22 the JUnit file gives the file, so its name gives it too.
+// bun test checks/*.js. The JUnit file gives the file, so its name gives it too.
 test('a test in a file not named like a test that the PR did not change does not count when it fails only on the base with the PR\'s tests', async (t) => {
-  const command = NODE_TESTS.replace('test/*.test.js', 'test/*.test.js checks/*.js');
+  const command = BUN_TESTS.replace('test/*.test.js', 'test/*.test.js checks/*.js');
   const fixture = buildRepo(t, command, (dir) => ({ 'checks/smoke.js': LATER_FAILS(join(dir, 'runs.txt')) }));
   const { evidence, requirement } = await runCheck(fixture.repo, 'fix/weak-test');
   assert.deepEqual(requirement.details.test_files, ['test/double.test.js']);
@@ -414,7 +414,7 @@ test('a test whose name gives no file still counts when its result changed', asy
   assert.deepEqual(exhibit.requirements[0].details.tests, [{ name: 'test > a', on_base: 'failed' }]);
 });
 
-// A file that is not named like a test, as when the command runs node --test checks/*.js. The
+// A file that is not named like a test, as when the command runs bun test checks/*.js. The
 // JUnit file gives its file, so a changed result there is chance, not a sign of the PR's test.
 // The same name with no file from the JUnit file keeps the changed-result rule.
 test('a test in a file not named like a test, which the JUnit file gives, does not count by its changed result', async () => {
@@ -524,7 +524,7 @@ test('a change with no test file gives the no-test-file gap, also when the base 
 
 // A policy with a short time limit, so a test that hangs on the base stops soon. The head runs
 // with the same limit, so it is long enough to pass on a busy machine too.
-const SHORT_LIMIT = (command = NODE_TESTS) => ({ 'evidence.yml': POLICY(command).replace('settings:\n', 'settings:\n  test_timeout_seconds: 5\n') });
+const SHORT_LIMIT = (command = BUN_TESTS) => ({ 'evidence.yml': POLICY(command).replace('settings:\n', 'settings:\n  test_timeout_seconds: 5\n') });
 // A test that waits until double is right. With the bug on the base it waits forever.
 const WAIT_TEST = `${header}import { double } from '../src/math.js';
 test('double ends the wait', async () => {
@@ -545,7 +545,7 @@ function addBranch({ repo, git }, name, files) {
 }
 
 test('a new test that hangs on the base and passes on the head counts as did not finish', async (t) => {
-  const fixture = buildRepo(t, NODE_TESTS, () => SHORT_LIMIT());
+  const fixture = buildRepo(t, BUN_TESTS, () => SHORT_LIMIT());
   addBranch(fixture, 'fix/hang', { 'src/math.js': FIXED, 'test/wait.test.js': WAIT_TEST });
   const started = Date.now();
   const { code, evidence, summary, requirement } = await runCheck(fixture.repo, 'fix/hang');
@@ -568,7 +568,7 @@ test('a new test that hangs on the base and passes on the head counts as did not
 test('a run with the PR\'s tests that hangs only once makes its unfinished tests flaky, so they do not count', async (t) => {
   // Only the base with the PR's test files has changes that git has staged. There the command
   // hangs on its first run only. The weak test passes on the second run.
-  const fixture = buildRepo(t, `if ! git diff --cached --quiet && [ ! -e hang.mark ]; then touch hang.mark; sleep 600; fi; ${NODE_TESTS}`, () => SHORT_LIMIT(`if ! git diff --cached --quiet && [ ! -e hang.mark ]; then touch hang.mark; sleep 600; fi; ${NODE_TESTS}`));
+  const fixture = buildRepo(t, `if ! git diff --cached --quiet && [ ! -e hang.mark ]; then touch hang.mark; sleep 600; fi; ${BUN_TESTS}`, () => SHORT_LIMIT(`if ! git diff --cached --quiet && [ ! -e hang.mark ]; then touch hang.mark; sleep 600; fi; ${BUN_TESTS}`));
   const { evidence, requirement } = await runCheck(fixture.repo, 'fix/weak-test');
   assert.equal(requirement.status, 'missing');
   assert.deepEqual(requirement.details.tests, []);
@@ -579,7 +579,7 @@ test('a run with the PR\'s tests that hangs only once makes its unfinished tests
 test('a plain base run that hangs leaves failing-before missing, and tests-before-after keeps the head', async (t) => {
   // The command hangs on the plain base only: the base with the PR's test files has staged
   // changes, and the head has the fixed code.
-  const command = `if git diff --cached --quiet && grep -q 'a + a + 1' src/math.js; then sleep 600; fi; ${NODE_TESTS}`;
+  const command = `if git diff --cached --quiet && grep -q 'a + a + 1' src/math.js; then sleep 600; fi; ${BUN_TESTS}`;
   const fixture = buildRepo(t, command, () => SHORT_LIMIT(command));
   const { evidence, requirement, gap } = await runCheck(fixture.repo, 'fix/new-test');
   const tests = evidence.requirements.find((item) => item.type === 'tests-before-after');
@@ -625,7 +625,7 @@ const ONE_FAIL = `printf '<testsuites><testsuite name="s"><testcase classname="o
 test('a plain base run that fails once and then hangs counts as a base that hangs: failing-before is missing', async (t) => {
   // On the plain base only (no staged changes, the old code), the first run fails one test, so
   // Exhibit runs the command again, and the second run hangs.
-  const command = `if git diff --cached --quiet && grep -q 'a + a + 1' src/math.js; then if [ -e once.mark ]; then sleep 600; fi; touch once.mark; ${ONE_FAIL}; fi; ${NODE_TESTS}`;
+  const command = `if git diff --cached --quiet && grep -q 'a + a + 1' src/math.js; then if [ -e once.mark ]; then sleep 600; fi; touch once.mark; ${ONE_FAIL}; fi; ${BUN_TESTS}`;
   const fixture = buildRepo(t, command, () => SHORT_LIMIT(command));
   const { evidence, requirement } = await runCheck(fixture.repo, 'fix/new-test');
   const tests = evidence.requirements.find((item) => item.type === 'tests-before-after');
@@ -641,7 +641,7 @@ test('a plain base run that fails once and then hangs counts as a base that hang
 test('a run with the PR\'s tests that fails once and then hangs still counts the PR\'s unfinished test, and no old test', async (t) => {
   // On the base with the PR's test files only (staged changes), the first run fails one test that
   // is not the PR's, and the second run hangs.
-  const command = `if ! git diff --cached --quiet; then if [ -e once.mark ]; then sleep 600; fi; touch once.mark; ${ONE_FAIL}; fi; ${NODE_TESTS}`;
+  const command = `if ! git diff --cached --quiet; then if [ -e once.mark ]; then sleep 600; fi; touch once.mark; ${ONE_FAIL}; fi; ${BUN_TESTS}`;
   const fixture = buildRepo(t, command, () => SHORT_LIMIT(command));
   const { evidence, requirement } = await runCheck(fixture.repo, 'fix/new-test');
   assert.equal(requirement.status, 'met');

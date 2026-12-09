@@ -37,7 +37,7 @@ test('the release job checks the version, lints, tests and builds before it make
     return index;
   };
   const release = at(/gh release create/);
-  for (const before of [/check-version\.js "\$TAG"$/m, /^npm run lint$/, /^npm test$/, /npm ci --omit=dev --ignore-scripts/]) {
+  for (const before of [/check-version\.js "\$TAG"$/m, /^bun run lint$/, /^bun run test$/, /bun install --frozen-lockfile --production --ignore-scripts/]) {
     assert.ok(at(before) < release, `${before} runs after the release is made`);
   }
   assert.ok(at(/git\/refs\/tags/) > release, 'the major tag moves before the release is made');
@@ -78,5 +78,5 @@ test('the script exits 1, with the reason, for a tag that differs from package.j
 test('the script exits 2 without a tag', () => {
   const run = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8' });
   assert.equal(run.status, 2);
-  assert.match(run.stderr, /Usage: node scripts\/check-version\.js <tag> \[<exhibit folder>\]/);
+  assert.match(run.stderr, /Usage: bun scripts\/check-version\.js <tag> \[<exhibit folder>\]/);
 });

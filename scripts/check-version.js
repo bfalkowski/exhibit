@@ -1,9 +1,9 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Checks that a release tag, package.json and exhibit --version name the same version. The release
 // workflow (.github/workflows/release.yml) runs it before it makes a release, so a field repo that
 // pins v0.1.0 gets an Exhibit that says it is 0.1.0 (docs/spec.md section 10, "Releases").
 //
-//   node scripts/check-version.js <tag> [<exhibit folder>]
+//   bun scripts/check-version.js <tag> [<exhibit folder>]
 //
 // The folder is the Exhibit to check, by default this repo. The release workflow also runs it on
 // the copy that it built the way the Action installs it. It exits 0 when all three agree, 1 with
@@ -35,7 +35,7 @@ export function versionProblems({ tag, packageVersion, cliVersion }) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [tag, folder = fileURLToPath(new URL('..', import.meta.url))] = process.argv.slice(2);
   if (tag === undefined) {
-    process.stderr.write('Usage: node scripts/check-version.js <tag> [<exhibit folder>]\n');
+    process.stderr.write('Usage: bun scripts/check-version.js <tag> [<exhibit folder>]\n');
     process.exit(2);
   }
   const dir = resolve(folder);

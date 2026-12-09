@@ -17,23 +17,22 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const FILES = {
   'relay/test/pass.test.js': 'import test from "node:test";\ntest("adds", () => {});\n',
   'relay/test/fail.test.js': 'import test from "node:test";\nimport assert from "node:assert";\ntest("breaks", () => assert.equal(1, 2));\n',
-  // Its test passes, but it leaves a timer running, so the file never ends. It writes its pid
-  // first, so the test can check that the limit stopped it.
-  'relay/test/hang.test.js': 'import test from "node:test";\nimport { writeFileSync } from "node:fs";\ntest("starts a timer", () => { writeFileSync("hang.pid", String(process.pid)); setInterval(() => {}, 1000); });\n'
+  // Its test waits 10 minutes, past the limit, and bun test's own limit of 120 seconds is longer too,
+  // so only the file's limit ends it. (bun test ends a file when its tests end, so a timer left running
+  // after the last test does not keep the file alive.) It writes its pid first, so the test can check
+  // that the limit stopped it.
+  'relay/test/hang.test.js': 'import test from "node:test";\nimport { writeFileSync } from "node:fs";\ntest("waits", async () => { writeFileSync("hang.pid", String(process.pid)); await new Promise((done) => setTimeout(done, 600_000)); });\n'
 };
 
 function runCommand(seconds, files = FILES) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'exhibit-b58-')));
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'b58', version: '1.0.0', type: 'module' }));
-  writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ name: 'b58', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'b58', version: '1.0.0' } } }));
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(dir, path, '..'), { recursive: true });
     writeFileSync(join(dir, path), text);
   }
   return readPolicy(join(root, 'examples', 'building58')).then((policy) => {
     const env = { ...process.env, TEST_FILE_SECONDS: String(seconds) };
-    // This file runs under node --test. A child node --test that sees this variable reports to it.
-    delete env.NODE_TEST_CONTEXT;
     const started = Date.now();
     const result = spawnSync('/bin/sh', ['-c', policy.settings.test_command], { cwd: dir, env, encoding: 'utf8', timeout: 60_000 });
     return { dir, result, ms: Date.now() - started, junit: readFileSync(join(dir, policy.settings.test_results), 'utf8') };
@@ -51,7 +50,7 @@ test('building58: a file that never ends fails after its time limit, and the oth
     const late = parseJUnit(junit).find((item) => item.name.includes('time limit'));
     assert.equal(late.file, join(dir, 'relay/test/hang.test.js'));
     assert.match(result.stderr, /relay\/test\/hang\.test\.js ran past its time limit of 2 seconds/);
-    // The limit stops the test process that holds the timer, not only node --test above it.
+    // The limit stops the test process that waits, not only the script above it.
     const pid = Number(readFileSync(join(dir, 'hang.pid'), 'utf8'));
     assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   } finally {

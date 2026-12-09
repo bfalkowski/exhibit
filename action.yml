@@ -4,9 +4,10 @@
 # exit code. Every decision, shadow mode too, is in the CLI, so a GitLab CI job can later be a
 # second thin wrapper. test/action.test.js checks that this file stays that way.
 #
-# It runs the CLI with the node on the job's PATH, which must be Node 20 or later. GitHub's
-# runners have it. It does not set up Node itself: exhibit check runs the repo's own tests, and
-# they must run on the Node that the repo set up.
+# It runs the CLI with the bun on the job's PATH, which must be Bun 1.4 or later. GitHub's runners
+# do not have it, so the job sets it up first, for example with oven-sh/setup-bun. The Action does
+# not set up Bun itself: exhibit check runs the repo's own tests, and they must run on the Bun that
+# the repo set up.
 name: Exhibit
 description: Every pull request brings its own evidence. Runs exhibit check or exhibit publish.
 author: bfalkowski
@@ -46,7 +47,7 @@ runs:
     - name: Install Exhibit
       shell: bash
       working-directory: ${{ github.action_path }}
-      run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      run: bun install --frozen-lockfile --production --ignore-scripts
 
     - name: Run exhibit ${{ inputs.command }}
       shell: bash
@@ -81,7 +82,7 @@ runs:
             ;;
           *) bad command 'check or publish' "$INPUT_COMMAND" ;;
         esac
-        exec node "$GITHUB_ACTION_PATH/bin/exhibit.js" "${args[@]}"
+        exec bun "$GITHUB_ACTION_PATH/bin/exhibit.js" "${args[@]}"
 
     # exhibit check writes summary.md for every verdict, and for a run that failed before it had
     # one, so the job summary shows an error in shadow mode too.

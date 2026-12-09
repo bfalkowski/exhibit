@@ -8,7 +8,7 @@ version: 3
 
 settings:
   # All of relay/test/*.test.js as JUnit, six files at a time, as relay/test/run.js runs them.
-  # run.js writes no JUnit, so this does what it does with node --test: each file gets a new empty
+  # run.js writes no JUnit, so this does what it does with bun test: each file gets a new empty
   # HOME of its own, so no test reads a room's files under ~/.office-world or another file's, and
   # writes its own JUnit file. Then the files are joined into one. --ignore-scripts skips
   # "prepare", which only sets git hooks. The browser tests in relay/test/browser/ are not in it.
@@ -16,13 +16,14 @@ settings:
   # Each file also has a time limit, 600 seconds as in run.js. TEST_FILE_SECONDS sets another one,
   # read as run.js reads it, so a value that is not a number, or 0, gives 600. A file can leave a
   # timer, a relay or a child process running after its last test, and then it never ends.
-  # RUN_FILE is a short node script that runs one file. Past the limit, it stops the file and every
+  # RUN_FILE is a short script, run on Bun as the room is, that runs one file. Past the limit, it stops the file and every
   # process still under it, and writes a JUnit file with one failing test case that names the
   # file, so the joined file still names it. The other files go on. A process whose parent ended
   # is no longer under the file, so it runs on until Exhibit stops the whole command. macOS has no
-  # timeout command, so the script is in node, which every run already has.
+  # timeout command, so the script is in JavaScript. The run needs bun on PATH (.github/workflows/exhibit.yml
+  # installs it), since the test files and the relays they start run on Bun.
   test_command: |-
-    npm ci --ignore-scripts --no-audit --no-fund &&
+    bun install --frozen-lockfile --ignore-scripts &&
     mkdir -p .exhibit/junit &&
     export RUN_FILE='
     const { spawn, execFileSync } = require("node:child_process");
@@ -31,7 +32,7 @@ settings:
     const file = process.argv[1];
     const limit = Math.max(1, Number(process.env.TEST_FILE_SECONDS) || 600);
     const out = `.exhibit/junit/${file.split("/").pop()}.xml`;
-    const child = spawn(process.execPath, ["--test", "--test-timeout=120000", "--test-reporter=junit", `--test-reporter-destination=${out}`, file], { stdio: "ignore" });
+    const child = spawn(process.execPath, ["test", "--timeout=120000", "--reporter=junit", `--reporter-outfile=${out}`, file], { stdio: "ignore" });
     const timer = setTimeout(() => {
       const rows = execFileSync("ps", ["-A", "-o", "pid=", "-o", "ppid="], { encoding: "utf8" }).trim().split("\n").map((row) => row.trim().split(/\s+/).map(Number));
       const tree = [child.pid];
@@ -45,8 +46,8 @@ settings:
     }, limit * 1000);
     child.on("exit", (code) => { clearTimeout(timer); process.exit(code ?? 1); });
     ' &&
-    { ls relay/test/*.test.js | xargs -P 6 -n 1 sh -c 'HOME="$(mktemp -d)" node -e "$RUN_FILE" "$1"' sh; code=$?;
-    { echo '<?xml version="1.0" encoding="utf-8"?>'; echo '<testsuites>'; sed -e '/^<?xml/d' -e '/^<\/*testsuites>$/d' .exhibit/junit/*.xml; echo '</testsuites>'; } > .exhibit/junit.xml;
+    { ls relay/test/*.test.js | xargs -P 6 -n 1 sh -c 'HOME="$(mktemp -d)" bun -e "$RUN_FILE" "$1"' sh; code=$?;
+    { echo '<?xml version="1.0" encoding="utf-8"?>'; echo '<testsuites>'; sed -e '/^<?xml/d' -e '/^<testsuites[ >]/d' -e '/^<\/testsuites>$/d' .exhibit/junit/*.xml; echo '</testsuites>'; } > .exhibit/junit.xml;
     exit $code; }
   test_results: .exhibit/junit.xml
   # Titles start with a ticket key, such as "T-401: ...", so title_after_key skips it (spec 9.1).
@@ -65,13 +66,13 @@ kinds:
       - tests-before-after
       - failing-before: { when: [fix] }
 
-  # The manual and the other Markdown files. The probe is the manual's checks that CI runs for a
-  # docs-only change: links, anchors and no em dashes.
+  # The docs and the other Markdown files. The probe is the API document's check, which CI runs for a
+  # docs-only change.
   docs:
     match: ["docs/**", "**/*.md"]
     risk: low
     needs:
-      - probe: { name: manual, run: "npm ci --ignore-scripts --no-audit --no-fund && node relay/test/run.js relay/test/manual.test.js" }
+      - probe: { name: openapi, run: "bun install --frozen-lockfile --ignore-scripts && bun relay/test/run.js relay/test/openapi.test.js" }
 
   # Flaky tests: 5 labeled defects (category "flaky test"). A sixth, D-066, review saw and left
   # for later, so it is a deferral and not in source. Each was a test that raced a timer or a
@@ -79,7 +80,7 @@ kinds:
   # file the PR added or changed three times at once, with no shared test slots, so the machine is
   # busy. It runs nothing when no such file changed. origin/main must be in the clone, as it is
   # with the workflow's fetch-depth 0. set -e makes any step that fails, such as git merge-base
-  # or npm ci, fail the probe, so it never passes without running the tests.
+  # or bun install, fail the probe, so it never passes without running the tests.
   # The match is the whole folder, wider than the files the defects' PRs changed, because a
   # flaky test can come in any new test file.
   relay-tests:
@@ -93,9 +94,9 @@ kinds:
             base="$(git merge-base HEAD origin/main)";
             files="$(git diff --name-only --diff-filter=AM "$base" HEAD | grep -E '^relay/test/[^/]+[.]test[.]js$' || true)";
             if [ -z "$files" ]; then echo "No relay test file was added or changed."; exit 0; fi;
-            npm ci --ignore-scripts --no-audit --no-fund > /dev/null;
+            bun install --frozen-lockfile --ignore-scripts > /dev/null;
             pids="";
-            for i in 1 2 3; do TEST_SLOTS=0 node relay/test/run.js $files > "load-$i.log" 2>&1 & pids="$pids $!"; done;
+            for i in 1 2 3; do TEST_SLOTS=0 bun relay/test/run.js $files > "load-$i.log" 2>&1 & pids="$pids $!"; done;
             code=0; for p in $pids; do wait "$p" || code=1; done;
             tail -n 20 load-1.log load-2.log load-3.log; exit $code
     source: [D-144, D-139, D-136, D-131, D-088]
@@ -103,7 +104,7 @@ kinds:
   # Room settings that leak into test relays: 2 labeled defects (category "Test environment
   # leak"). In both, relay/test/helpers.js gave each test relay the shell's settings, so a test
   # passed on CI and failed in an office session. The probe runs the tests that start relays with
-  # a room's settings set. relay/test/run.js takes them away, so the probe uses node --test.
+  # a room's settings set. relay/test/run.js takes them away, so the probe uses bun test.
   test-helpers:
     match: ["relay/test/helpers.js"]
     risk: medium
@@ -111,10 +112,10 @@ kinds:
       - probe:
           name: room-settings
           run: >-
-            npm ci --ignore-scripts --no-audit --no-fund > /dev/null &&
+            bun install --frozen-lockfile --ignore-scripts > /dev/null &&
             HOME="$(mktemp -d)" RELAY_ROLLBACK=1 RELAY_WORLD=office OFFICE_HOOK_URL=http://127.0.0.1:9/hook
             OFFICE_TICKET_TOKEN=probe OFFICE_ROOM_PROBE=1 CLAUDE_CODE_ROOM_PROBE=1
-            node --test --test-timeout=120000 relay/test/room-env.test.js relay/test/rollback.test.js
+            bun test --timeout=120000 relay/test/room-env.test.js relay/test/rollback.test.js
             relay/test/restart.test.js relay/test/review-link.test.js
     source: [D-135, D-092]
 
@@ -125,7 +126,7 @@ kinds:
   # when: [fix, feature] would not have applied to PR 48. A refactor here will be asked for a
   # failing test too. The setup note says how to narrow it once a newer release is pinned.
   needs-you:
-    match: ["relay/needs-you-plan.js", "relay/needs-you.js", "office/needs-you.js"]
+    match: ["relay/needs-you-plan.ts", "relay/needs-you.js", "office/needs-you.js"]
     risk: medium
     needs:
       - tests-before-after

@@ -28,13 +28,13 @@ test('evidence.yml is a valid policy, with a test command that writes JUnit wher
   const policy = await ownPolicy();
   assert.equal(policy.version, 3);
   assert.deepEqual(Object.keys(policy.kinds).sort(), ['docs', 'source', 'tooling']);
-  assert.match(policy.settings.test_command, /--test-reporter-destination=\.exhibit\/junit\.xml /);
+  assert.match(policy.settings.test_command, /--reporter-outfile=\.exhibit\/junit\.xml /);
   assert.equal(policy.settings.test_results, '.exhibit/junit.xml');
 });
 
 test('a change to the code needs the tests, and a fix also needs a test that failed before', async () => {
   const policy = await ownPolicy();
-  for (const file of ['src/check.js', 'bin/exhibit.js', 'action.yml', 'schema/evidence.schema.json', 'package-lock.json']) {
+  for (const file of ['src/check.js', 'bin/exhibit.js', 'action.yml', 'schema/evidence.schema.json', 'bun.lock']) {
     assert.deepEqual(needs(policy, [file]), { kinds: ['source'], risk: 'high', needs: ['tests-before-after', 'failing-before (not needed)'] }, file);
   }
   assert.deepEqual(needs(policy, ['src/check.js'], FIX).needs, ['tests-before-after', 'failing-before']);
@@ -58,7 +58,7 @@ test('a change to an example README needs the link probe, and the probe reads th
   for (const file of ['examples/building58/README.md', 'examples/edd-platform/README.md']) {
     assert.deepEqual(needs(policy, [file]), { kinds: ['docs', 'tooling'], risk: 'medium', needs: ['probe:links', 'tests-before-after'] }, file);
   }
-  assert.match(policy.kinds.docs.needs[0].probe.run, /^node scripts\/check-links\.js( \S+)* examples( |$)/);
+  assert.match(policy.kinds.docs.needs[0].probe.run, /^bun scripts\/check-links\.js( \S+)* examples( |$)/);
 });
 
 test('any other file uses the default, which needs the tests', async () => {
