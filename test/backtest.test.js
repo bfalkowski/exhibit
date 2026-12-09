@@ -198,6 +198,8 @@ test('a short fence inside a longer fence does not end it, so a # line in it is 
 test('bodyStatus maps a section to met, missing or unknown for each type of requirement', () => {
   const tests = { type: 'tests-before-after', params: {} };
   assert.equal(bodyStatus(tests, 'Ran `node --test` and all pass.'), 'met');
+  assert.equal(bodyStatus(tests, 'Ran `bun test`: 976 pass.'), 'met');
+  assert.equal(bodyStatus(tests, 'Ran bun run test and all pass.'), 'met');
   assert.equal(bodyStatus(tests, 'Ran make check.', { test_command: 'make check' }), 'met');
   assert.equal(bodyStatus(tests, 'Looked at it.'), 'missing');
   const failing = { type: 'failing-before', params: {} };

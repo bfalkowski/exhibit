@@ -42,7 +42,7 @@ If you cannot write these lines, you do not understand the task well enough to a
 
 ## 3. Build the page
 
-One HTML file with inline CSS and JS, and one small Node server with no dependencies (`node:http`, `node:fs`). Bind it to `127.0.0.1` only, on a free port. Put both in the session's scratchpad, or in the project when the project will keep the page.
+One HTML file with inline CSS and JS, and one small server that Bun runs, with no dependencies (`node:http`, `node:fs`). Bind it to `127.0.0.1` only, on a free port. Put both in the session's scratchpad, or in the project when the project will keep the page.
 
 Show each item like this:
 

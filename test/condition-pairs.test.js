@@ -16,10 +16,18 @@ const bin = fileURLToPath(new URL('../bin/exhibit.js', import.meta.url));
 
 // Runs code that addRecorder gave back, with a recorder that writes nothing, and gives back what
 // the module exports. Each call gets its own globalThis recorder, so the test sees what it saw.
+// Under Bun, an import of the code as a data: URL gave no exports, so the code goes in a file.
 async function load(text) {
   delete globalThis.__exhibitPairs;
-  const module = await import(`data:text/javascript,${encodeURIComponent(text)}`);
-  return { module, recorder: globalThis.__exhibitPairs };
+  const dir = mkdtempSync(join(tmpdir(), 'exhibit-pairs-load-'));
+  const file = join(dir, 'code.mjs');
+  writeFileSync(file, text);
+  try {
+    const module = await import(file);
+    return { module, recorder: globalThis.__exhibitPairs };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // Canary 4 of Building58, made small. The fix puts a target that is not in the list last. It is
@@ -163,20 +171,6 @@ test('a pair from the turn before in a loop does not count: the if in a do-while
   // is not a case to try.
   assert.ok(seen.has('src/run.js#2=true>src/run.js#1=false') && !seen.has('src/run.js#2=true>src/run.js#1=true'), JSON.stringify([...seen]));
   assert.deepEqual(untried(conditions, seen), []);
-  rmSync(dirname(out), { recursive: true, force: true });
-});
-
-test('the recorder stops the test file with an error when Node has neither process.getBuiltinModule nor require', () => {
-  const { text } = addRecorder(ONE_WAY_FIX, 'src/place.js', [[1, 5]]);
-  const out = join(mkdtempSync(join(tmpdir(), 'exhibit-pairs-old-node-')), 'seen.jsonl');
-  const file = join(dirname(out), 'place.mjs');
-  writeFileSync(file, `${text}\nplace([1, 2], 3, 1);\n`);
-  // The preload removes process.getBuiltinModule before the file runs, as on Node older than
-  // 20.16. An ES module has no require, so the recorder has no way to write the file.
-  const preload = 'data:text/javascript,delete process.getBuiltinModule;';
-  const result = spawnSync(process.execPath, ['--import', preload, file], { encoding: 'utf8', env: { PATH: process.env.PATH, EXHIBIT_PAIRS_OUT: out } });
-  assert.notEqual(result.status, 0, result.stderr);
-  assert.match(result.stderr, /this Node has no process\.getBuiltinModule, so the recorder cannot write .*Use Node 20\.16 or later/);
   rmSync(dirname(out), { recursive: true, force: true });
 });
 

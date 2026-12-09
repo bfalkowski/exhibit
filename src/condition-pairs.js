@@ -2,9 +2,11 @@ import { parse } from '@babel/parser';
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
+import { BUN_FLAGS } from './bun-flags.js';
 import { matchesGlob } from './classify.js';
+import { applyEdits, preludeAt } from './code-edits.js';
 import { isTestPath } from './failing-before.js';
 import { changedLines, testsThatReach } from './mutation.js';
 import { DEFAULT_PROBE_TIMEOUT_SECONDS, runInGroup } from './probe.js';
@@ -132,38 +134,15 @@ function closingParen(text, from) {
   return from;
 }
 
-// The recorder goes after the directives, such as 'use strict', which must stay first, or at the
-// start of the line after the `#!` line, or at the start. It adds no line, so line numbers stay.
-function preludeAt(text, ast) {
-  const directives = ast.program.directives ?? [];
-  if (directives.length > 0) return directives.at(-1).end;
-  if (!ast.program.interpreter) return 0;
-  const newline = text.indexOf('\n', ast.program.interpreter.end);
-  return newline === -1 ? text.length : newline + 1;
-}
-
-// Inserts each edit's text at its place. At one place, an opening text of a wider span goes first,
-// and a closing text of a narrower span goes first, so nested wraps stay nested.
-function applyEdits(text, edits) {
-  const sorted = [...edits].sort((a, b) => b.at - a.at || order(a, b));
-  let result = text;
-  for (const edit of sorted) result = result.slice(0, edit.at) + edit.text + result.slice(edit.at);
-  return result;
-}
-
-// The edits are applied from the end, so at one place the edit applied first ends up last.
-function order(a, b) {
-  if (a.open !== b.open) return a.open ? -1 : 1;
-  return a.open ? a.span - b.span : b.span - a.span;
-}
-
 // The recorder, as code that goes at the top of each file with recording calls. All such files in
 // one process share one recorder on globalThis. At exit it adds one JSON line to the file that
 // EXHIBIT_PAIRS_OUT names: each condition and each pair that the process saw. A pair
 // "A=true>B=false" means that, in one call of a function, B was false after A was last true.
-// The prelude must not change line numbers, so it is one line.
+// The prelude must not change line numbers, so it is one line. It gets node:fs with
+// process.getBuiltinModule, which Bun has, so it works in an ES module too, where there is no
+// require.
 function prelude() {
-  return `var ${RECORDER} = globalThis.${RECORDER} ??= (() => { const seen = new Set(); const out = globalThis.process?.env?.EXHIBIT_PAIRS_OUT; if (out) { const fs = globalThis.process.getBuiltinModule ? globalThis.process.getBuiltinModule('node:fs') : (typeof require === 'function' ? require('node:fs') : null); if (!fs) throw new Error('Exhibit condition-pairs: this Node has no process.getBuiltinModule, so the recorder cannot write ' + out + '. Use Node 20.16 or later.'); globalThis.process.on('exit', () => { if (seen.size > 0) fs.appendFileSync(out, JSON.stringify([...seen]) + '\\n'); }); } return { enter: () => new Map(), d: (frame, id, value) => { const v = Boolean(value); seen.add(id + '=' + v); for (const [other, was] of frame) if (other !== id) seen.add(other + '=' + was + '>' + id + '=' + v); frame.set(id, v); return value; } }; })();`.replace(/\n/g, ' ');
+  return `var ${RECORDER} = globalThis.${RECORDER} ??= (() => { const seen = new Set(); const out = globalThis.process?.env?.EXHIBIT_PAIRS_OUT; if (out) { const fs = globalThis.process.getBuiltinModule('node:fs'); globalThis.process.on('exit', () => { if (seen.size > 0) fs.appendFileSync(out, JSON.stringify([...seen]) + '\\n'); }); } return { enter: () => new Map(), d: (frame, id, value) => { const v = Boolean(value); seen.add(id + '=' + v); for (const [other, was] of frame) if (other !== id) seen.add(other + '=' + was + '>' + id + '=' + v); frame.set(id, v); return value; } }; })();`.replace(/\n/g, ' ');
 }
 
 // Reads the lines that the recorder wrote, one JSON list for each process, into one Set.
@@ -249,9 +228,10 @@ export function conditionPairsCollector({ runTestFile = runTestFileProcess } = {
 // 2. In a clean worktree of the head, it runs settings.mutation_setup, and adds the recorder to
 //    each changed JavaScript file (addRecorder).
 // 3. It runs each test file of settings.mutation_test_files that reaches a changed file, or
-//    every test file when none does, as `node FILE`, as Stryker does, half as many at once as
-//    the machine has cores. A test file that fails runs once more, alone, after the others. One
-//    that fails twice makes the requirement missing: its cases may not all be recorded.
+//    every test file when none does, with `bun test ./FILE`, as Exhibit's Bun test runner for
+//    Stryker does, half as many at once as the machine has cores. A test file that fails runs
+//    once more, alone, after the others. One that fails twice makes the requirement missing: its
+//    cases may not all be recorded.
 // 4. untried gives the cases that no test tried. None: met. Any: missing, so a person checks.
 async function pairsRun({ cwd, base, head, settings, env }, runTestFile) {
   const testGlobs = settings.mutation_test_files ?? [];
@@ -270,7 +250,7 @@ async function pairsRun({ cwd, base, head, settings, env }, runTestFile) {
   if (recorded.length === 0) return result('met', { reason: 'The change has no added or changed lines of JavaScript outside the tests, so there is no condition to record.', conditions: [] });
   if (testGlobs.length === 0) {
     return result('missing', { reason: 'The policy has no settings.mutation_test_files.' },
-      'The policy needs condition-pairs evidence, but evidence.yml does not say where the tests are. Set settings.mutation_test_files to globs of the test files, such as ["test/**/*.test.js"], and settings.mutation_setup to the command that installs what they need, such as "npm ci".');
+      'The policy needs condition-pairs evidence, but evidence.yml does not say where the tests are. Set settings.mutation_test_files to globs of the test files, such as ["test/**/*.test.js"], and settings.mutation_setup to the command that installs what they need, such as "bun install --frozen-lockfile".');
   }
 
   const outDir = join(cwd, PAIRS_DIR);
@@ -390,10 +370,12 @@ async function eachAtOnce(items, limit, work) {
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
-// Runs one test file with `node FILE` in `root`, as Stryker's tap runner does. Gives back
-// { passed, why }.
+// Runs one test file with `bun test ./FILE` in `root`, as Exhibit's Bun test runner for Stryker
+// does. Gives back { passed, why }. bun test reads a bare name as a filter on test names, so a
+// path that does not start with / gets ./ in front.
 export async function runTestFileProcess({ root, test, env, logFile, timeoutSeconds }) {
-  const outcome = await runInGroup(process.execPath, { cwd: root, env, logFile, timeoutMs: timeoutSeconds * 1000, args: [test] });
+  const path = isAbsolute(test) ? test : `./${test}`;
+  const outcome = await runInGroup(process.execPath, { cwd: root, env, logFile, timeoutMs: timeoutSeconds * 1000, args: ['test', ...BUN_FLAGS, '--timeout=0', path] });
   if (outcome.timedOut) return { passed: false, why: `ran past the time limit of ${timeoutSeconds} seconds` };
   if (outcome.code === null) return { passed: false, why: `was stopped by the signal ${outcome.signal}` };
   return outcome.code === 0 ? { passed: true } : { passed: false, why: `exited with code ${outcome.code}` };

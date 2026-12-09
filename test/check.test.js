@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildExhibit, EXIT_CODES, renderSummary } from '../src/check.js';
+import { buildExhibit, currentEnvironment, EXIT_CODES, renderSummary } from '../src/check.js';
 import { checkExhibit } from '../src/exhibit-schema.js';
 import { testsBeforeAfter } from '../src/test-runs.js';
 
@@ -33,6 +33,19 @@ test('every requirement met gives meets_policy and exit 0', async () => {
   assert.deepEqual(exhibit.gaps, []);
   assert.equal(EXIT_CODES[exhibit.verdict], 0);
   assert.deepEqual(checkExhibit(exhibit), []);
+});
+
+test('the environment names the Bun version without its patch number, and an exhibit made on Node still passes the schema', async () => {
+  const environment = currentEnvironment();
+  assert.deepEqual(environment, { bun: `${process.versions.bun.split('.').slice(0, 2).join('.')}.x`, os: process.platform });
+  assert.match(environment.bun, /^\d+\.\d+\.x$/);
+  const exhibit = await buildExhibit(input(policyWith(['tests-before-after'])), { ...options(ALL_MET), environment });
+  assert.deepEqual(exhibit.environment, environment);
+  assert.deepEqual(checkExhibit(exhibit), []);
+  // Stored exhibits from before the move to Bun name Node, and backtest still reads them.
+  assert.deepEqual(checkExhibit({ ...exhibit, environment: { node: '20.x', os: 'linux' } }), []);
+  assert.notDeepEqual(checkExhibit({ ...exhibit, environment: { os: 'linux' } }), []);
+  assert.notDeepEqual(checkExhibit({ ...exhibit, environment: { bun: '1.4.x', node: '20.x', os: 'linux' } }), []);
 });
 
 test('a skipped requirement gives needs_person, not meets_policy', async () => {

@@ -234,7 +234,7 @@ async function runOnce({ folder, roots, side, command, results, timeoutSeconds, 
     if (error.code !== 'ENOENT') throw error;
     if (mayNotLoad && exit.code !== 0) return new NothingLoaded(`the test command failed on the ${side} (${exitWords(exit)}) and wrote no JUnit file at ${results}. Read its output in ${log.shown}`);
     throw new TestRunError('error', `the test command wrote no JUnit file at ${results} on the ${side} (${exitWords(exit)})`,
-      `The test command "${command}" ran on the ${side} (${exitWords(exit)}), but it wrote no JUnit file at ${results}. ${read}. Make the command write JUnit XML to settings.test_results, for example with node --test --test-reporter=junit --test-reporter-destination=${results}.`);
+      `The test command "${command}" ran on the ${side} (${exitWords(exit)}), but it wrote no JUnit file at ${results}. ${read}. Make the command write JUnit XML to settings.test_results, for example with bun test --reporter=junit --reporter-outfile=${results}.`);
   }
   let cases;
   try {

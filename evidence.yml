@@ -4,8 +4,9 @@
 version: 3
 
 settings:
-  # The whole test suite, as JUnit. Each worktree is clean, so it installs the packages first.
-  test_command: "npm ci --no-audit --no-fund && node --test --test-reporter=junit --test-reporter-destination=.exhibit/junit.xml test/*.test.js"
+  # The whole test suite on Bun, as JUnit, as `bun run test` runs it. Each worktree is clean, so it
+  # installs the packages first.
+  test_command: "bun install --frozen-lockfile && mkdir -p .exhibit && bun test --parallel --timeout=600000 --reporter=junit --reporter-outfile=.exhibit/junit.xml ./test/"
   test_results: .exhibit/junit.xml
   # Titles here start with a ticket number and a colon, such as "192: ...". title_after_key skips
   # that number (spec 9.1), so it matches only a title that starts with "192: Fix". Exhibit's fix
@@ -16,7 +17,7 @@ settings:
 kinds:
   # The code that ships: the CLI, the Action, the schemas and the packages it installs.
   source:
-    match: ["src/**", "bin/**", "schema/**", "action.yml", "package.json", "package-lock.json"]
+    match: ["src/**", "bin/**", "schema/**", "action.yml", "package.json", "bun.lock"]
     risk: high
     needs:
       - tests-before-after
@@ -37,7 +38,7 @@ kinds:
     match: ["README.md", "CLAUDE.md", "docs/**", "examples/**/*.md"]
     risk: low
     needs:
-      - probe: { name: links, run: "node scripts/check-links.js README.md CLAUDE.md docs examples" }
+      - probe: { name: links, run: "bun scripts/check-links.js README.md CLAUDE.md docs examples" }
 
 # Any other file, such as .gitignore or LICENSE.
 default:

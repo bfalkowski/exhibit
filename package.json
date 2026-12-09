@@ -9,12 +9,12 @@
     "exhibit": "bin/exhibit.js"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "lint": "eslint .",
-    "secrets": "node scripts/check-secrets.js --all"
+    "test": "bun test --parallel --timeout=600000 test/",
+    "lint": "bun --bun eslint .",
+    "secrets": "bun scripts/check-secrets.js --all"
   },
   "engines": {
-    "node": ">=20"
+    "bun": ">=1.4"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
@@ -26,7 +26,6 @@
     "@babel/parser": "7.29.15",
     "@stryker-mutator/api": "9.6.1",
     "@stryker-mutator/core": "9.6.1",
-    "@stryker-mutator/tap-runner": "9.6.1",
     "yaml": "2.9.1"
   }
 }

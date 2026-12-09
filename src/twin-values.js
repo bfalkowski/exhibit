@@ -1,9 +1,10 @@
 import { parse } from '@babel/parser';
-import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { cpus } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isAbsolute, join } from 'node:path';
+import { BUN_FLAGS } from './bun-flags.js';
 import { runInGroup } from './probe.js';
+import { addCapture } from './twin-capture.js';
 
 // Twin values (spec 9.5). Stryker has no mutator that puts one name in place of another. So when
 // a change reads the wrong name, and each test picks inputs where the wrong name and the right
@@ -11,8 +12,8 @@ import { runInGroup } from './probe.js';
 // did this: `daysLeft` counted from the window's first day, `from`, where it meant today, and
 // each test asked on a first day, where `from[2]` and `date.d` are equal.
 //
-// So Exhibit runs the test files that reach the changed files once more, with
-// src/twin-capture.cjs, which records the values in scope each time a test runs a changed line.
+// So Exhibit runs the test files that reach the changed files once more, with the calls of
+// src/twin-capture.js, which record the values in scope each time a test runs a changed line.
 // Two values are twins on a line when the line names one of them and not the other, both took the
 // same value each time the tests ran the line, and that value changed at least once. No test can
 // then tell the two apart there: a mutant that put one name in place of the other would survive.
@@ -22,11 +23,10 @@ import { runInGroup } from './probe.js';
 // the line, or a field of one. And the name that the line reads must not be set straight from
 // that input, as in `const ms = Number(w.inMs)` (inputsAndCopies).
 
-const CAPTURE = fileURLToPath(new URL('./twin-capture.cjs', import.meta.url));
-// The files the capture reads: JavaScript that node runs as it is. TypeScript and JSX are
-// changed by a build step, so their lines do not match the file.
+// The files the capture can add its calls to: JavaScript that Bun runs as it is. TypeScript and
+// JSX are not covered yet.
 export const TWIN_FILE = /\.(js|mjs|cjs)$/;
-// The pauses on one line in one test file that are recorded, at most.
+// The times that one line is recorded in one test file, at most.
 const MAX_HITS = 200;
 // The twins that one line gives, at most, and the values shown for each.
 const SHOWN_VALUES = 3;
@@ -165,14 +165,14 @@ export function keepTwins(found, code) {
 }
 
 // The twin values of a run, from what the capture recorded (`recorded`, a list of each test
-// file's records) and the changed lines: `files` is [{ path, lines: [[first, last]] }], with the
-// text of each file in `texts`, and `urlToPath` gives a file's repo path from a debugger URL.
+// file's records, each with the repo path of its file) and the changed lines: `files` is
+// [{ path, lines: [[first, last]] }], with the lines of each file in `texts`.
 // Gives [{ file, line, line_text, used, twins, values }], sorted.
-export function twinValues(recorded, files, texts, urlToPath) {
+export function twinValues(recorded, files, texts) {
   const changed = new Map(files.map(({ path, lines }) => [path, lines]));
   const byLine = new Map();
   for (const record of recorded.flat()) {
-    const file = urlToPath(record.url);
+    const file = record.file;
     const ranges = changed.get(file);
     if (!ranges || !ranges.some(([first, last]) => record.line >= first && record.line <= last)) continue;
     const key = `${file}\n${record.line}`;
@@ -189,44 +189,50 @@ export function twinValues(recorded, files, texts, urlToPath) {
 }
 
 // Runs each of `testFiles` with the capture, in `root`, and gives the twin values of the changed
-// JavaScript lines in `files` ([{ path, lines }]). Each test file runs as `node FILE`, as
-// Stryker's tap runner runs it, with half the cores at once. Its output goes to a log in
-// `logDir`. The whole pass stops when `budgetMs` runs out: a test file still running then is
+// JavaScript lines in `files` ([{ path, lines }]). It adds the recording calls to each changed
+// file (addCapture), runs each test file with `bun test ./FILE`, as Exhibit's Bun test runner for
+// Stryker does, with half the cores at once, and then puts each file back as it was. A file that
+// does not parse gets no calls, so it can only hide twins. Each test file's output goes to a log
+// in `logDir`. The whole pass stops when `budgetMs` runs out: a test file still running then is
 // killed, and one not started does not start. A test file that fails still gives what it
 // recorded. One that is killed gives nothing, so it can only hide twins.
 export async function runTwinsProcess({ root, files, testFiles, env, budgetMs, logDir }) {
   const deadline = Date.now() + budgetMs;
   const jsFiles = files.filter((file) => TWIN_FILE.test(file.path));
   if (jsFiles.length === 0 || testFiles.length === 0) return [];
-  const roots = [...new Set([root, await realpath(root)])];
   await rm(logDir, { recursive: true, force: true });
   await mkdir(logDir, { recursive: true });
-  const plans = jsFiles.map(({ path, lines }) => ({
-    urls: roots.flatMap((top) => [join(top, path), pathToFileURL(join(top, path)).href]),
-    lines: lines.flatMap(([first, last]) => Array.from({ length: last - first + 1 }, (_, i) => first + i))
-  }));
-  const recorded = [];
-  const queue = testFiles.map((test, i) => ({ test, i }));
-  const worker = async () => {
-    for (let next = queue.shift(); next && Date.now() < deadline; next = queue.shift()) {
-      const name = next.test.replaceAll('/', '-');
-      const out = join(logDir, `${name}.json`);
-      const planFile = join(logDir, `${name}.plan.json`);
-      await writeFile(planFile, JSON.stringify({ files: plans, out, maxHits: MAX_HITS }));
-      await runInGroup(process.execPath, { args: ['--require', CAPTURE, next.test], cwd: root, env: { ...env, EXHIBIT_TWIN_PLAN: planFile }, logFile: join(logDir, `${name}.log`), timeoutMs: Math.max(1, deadline - Date.now()) });
-      recorded[next.i] = await readFile(out, 'utf8').then(JSON.parse, () => []);
-      await rm(planFile, { force: true });
-      await rm(out, { force: true });
-    }
-  };
-  const slots = Math.max(1, Math.floor(cpus().length / 2));
-  await Promise.all(Array.from({ length: Math.min(slots, testFiles.length) }, worker));
   const texts = new Map();
-  for (const { path } of jsFiles) texts.set(path, await readFile(join(root, path), 'utf8').then((text) => text.split('\n'), () => []));
-  const urlToPath = (url) => {
-    const full = url.startsWith('file:') ? fileURLToPath(url) : url;
-    for (const top of roots) if (full.startsWith(`${top}/`)) return full.slice(top.length + 1);
-    return full;
-  };
-  return twinValues(recorded.filter(Boolean), jsFiles, texts, urlToPath);
+  for (const { path } of jsFiles) texts.set(path, await readFile(join(root, path), 'utf8').catch(() => null));
+  const recorded = [];
+  try {
+    for (const { path, lines } of jsFiles) {
+      const text = texts.get(path);
+      if (text === null) continue;
+      let captured;
+      try {
+        captured = addCapture(text, path, lines);
+      } catch {
+        continue;
+      }
+      if (captured !== text) await writeFile(join(root, path), captured);
+    }
+    const queue = testFiles.map((test, i) => ({ test, i }));
+    const worker = async () => {
+      for (let next = queue.shift(); next && Date.now() < deadline; next = queue.shift()) {
+        const name = next.test.replaceAll('/', '-');
+        const out = join(logDir, `${name}.json`);
+        const path = isAbsolute(next.test) ? next.test : `./${next.test}`;
+        await runInGroup(process.execPath, { args: ['test', ...BUN_FLAGS, '--timeout=0', path], cwd: root, env: { ...env, EXHIBIT_TWIN_OUT: out, EXHIBIT_TWIN_MAX_HITS: String(MAX_HITS) }, logFile: join(logDir, `${name}.log`), timeoutMs: Math.max(1, deadline - Date.now()) });
+        recorded[next.i] = await readFile(out, 'utf8').then(JSON.parse, () => []);
+        await rm(out, { force: true });
+      }
+    };
+    const slots = Math.max(1, Math.floor(cpus().length / 2));
+    await Promise.all(Array.from({ length: Math.min(slots, testFiles.length) }, worker));
+  } finally {
+    for (const [path, text] of texts) if (text !== null) await writeFile(join(root, path), text);
+  }
+  const lineTexts = new Map([...texts].map(([path, text]) => [path, (text ?? '').split('\n')]));
+  return twinValues(recorded.filter(Boolean), jsFiles, lineTexts);
 }

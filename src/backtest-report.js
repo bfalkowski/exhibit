@@ -239,7 +239,7 @@ function basisBlocks(prs, reran) {
     paragraph(
       (reran ? 'A rerun result comes from a real run. ' : '') +
       `A body only claims. Exhibit runs nothing ${reran ? 'for a body' : 'here'}, so a requirement that the body shows counts as met only in that sense. ` +
-      'An evidence section starts at a heading whose words start with "evidence". tests-before-after needs a test command in it, such as npm test or the policy\'s test_command. ' +
+      'An evidence section starts at a heading whose words start with "evidence". tests-before-after needs a test command in it, such as bun test or the policy\'s test_command. ' +
       'failing-before needs a line that says a test failed before. mutation needs a line that names mutation with a percent of at least min, and with no percent it is unknown. ' +
       'A probe needs its run command in it. With an evidence section, a requirement it does not show is missing. With no exhibit and no evidence section, it is unknown.'
     )

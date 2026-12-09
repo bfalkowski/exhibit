@@ -53,7 +53,7 @@ test('a neighbor that starts with the same letters is not inside', () => {
 });
 `;
 // A script that a test runs directly, as Building58's tests run their fake gh.
-const HELPER = `#!/usr/bin/env node
+const HELPER = `#!/usr/bin/env bun
 process.stdout.write('ok');
 `;
 const FAILING_TEST = WEAK_TEST.replace("'/repos/shop/a'), true", "'/repos/shop/a'), false");
@@ -322,7 +322,7 @@ test('the budget stops Stryker and every process it started', async (t) => {
   const started = Date.now();
   const run = exhibitCheck(fixture, 'slow', { PID_DIR: pids });
   // The budget is 15 seconds, so that Stryker starts the slow test file before it runs out, also
-  // when every test file of npm test runs at once. The slow test waits 10 minutes, far past it.
+  // when every test file of bun run test runs at once. The slow test waits 10 minutes, far past it.
   assert.ok(Date.now() - started < 90000, `the run took ${Date.now() - started} ms`);
   // The slow test file started, and Exhibit stopped it with Stryker.
   const testPids = readdirSync(pids).map(Number);

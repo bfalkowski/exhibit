@@ -104,10 +104,14 @@
     },
     "flaky_tests": { "type": "array", "items": { "type": "string" } },
     "environment": {
+      "description": "The runtime and the OS. bun names the Bun version, such as 1.4.x. node names the Node major version in an exhibit made before Exhibit moved to Bun.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["node", "os"],
+      "required": ["os"],
+      "minProperties": 2,
+      "maxProperties": 2,
       "properties": {
+        "bun": { "type": "string", "minLength": 1 },
         "node": { "type": "string", "minLength": 1 },
         "os": { "type": "string", "minLength": 1 }
       }

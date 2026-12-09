@@ -202,10 +202,10 @@ function defaultHowToFix(item) {
   return `The evidence for ${what} is ${item.status}. Add it, and run exhibit check again.`;
 }
 
-// The Node major version and the OS. Only the major version, so two runs on the same machine
-// give the same text.
-function currentEnvironment() {
-  return { node: `${process.versions.node.split('.')[0]}.x`, os: process.platform };
+// The Bun version without its patch number, and the OS, so two runs on the same machine give the
+// same text. Exhibits made before Exhibit moved to Bun name the Node major version in node instead.
+export function currentEnvironment() {
+  return { bun: `${process.versions.bun.split('.').slice(0, 2).join('.')}.x`, os: process.platform };
 }
 
 export const VERDICT_WORDS = {

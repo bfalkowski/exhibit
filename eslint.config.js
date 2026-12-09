@@ -7,5 +7,9 @@ export default [
   {
     files: ['**/*.js'],
     languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: globals.node }
+  },
+  {
+    files: ['**/*.cjs'],
+    languageOptions: { ecmaVersion: 2023, sourceType: 'commonjs', globals: globals.node }
   }
 ];

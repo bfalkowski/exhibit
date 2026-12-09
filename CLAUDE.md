@@ -16,4 +16,4 @@ These rules apply to every session that works on Exhibit.
 
 ## Before you open a PR
 
-Run `npm test` and `npm run lint`, and fix what they report.
+Run `bun run test` and `bun run lint`, and fix what they report. Exhibit runs on Bun only: there is no Node or npm here.

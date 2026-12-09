@@ -12,8 +12,9 @@
 # job could run different Exhibit code, and the job with the write token would run whatever that
 # branch or tag points to at that time. Never use ./ either: that is the PR's own copy of the code.
 #
-# The check job runs your tests with the node on its PATH. If your tests need a certain Node, set
-# it up with actions/setup-node before the Exhibit step.
+# The check job runs your tests with the shell on its PATH. The release v0.1.0 runs on the
+# runner's own Node. Later releases run on Bun, so set it up with oven-sh/setup-bun before the
+# Exhibit step. If your tests need a certain Node, set it up with actions/setup-node too.
 #
 # Set enforce to the same value in both jobs. If only the check job has enforce: true, the check
 # fails, but the PR comment still says shadow mode.

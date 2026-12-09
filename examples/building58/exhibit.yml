@@ -42,10 +42,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The Node that Building58's CI tests with. Exhibit needs Node 20 or later.
-      - uses: actions/setup-node@v4
+      # Building58's tests run on Bun, as its CI runs them. The pinned release v0.1.0 runs on the
+      # runner's own Node, which GitHub's runners have.
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: lts/*
+          bun-version: 1.4.4
 
       # GitHub gives a PR from a fork a token that cannot write, so the publish job is skipped.
       - name: Say why the publish job is skipped

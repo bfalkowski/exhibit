@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Finds keys and passwords in every line of every tracked file (git ls-files), as they are in this
 // checkout. It skips binary files. CI's Secret scan job runs it with --all.
 // It never prints the value it found, so the secret does not end up in a terminal or a log.

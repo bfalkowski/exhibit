@@ -45,10 +45,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 20
-          cache: npm
+          bun-version: 1.4.4
 
       # A release is made from code that was reviewed and merged, never from a branch of its own.
       - name: Check that the tag is on the default branch
@@ -60,24 +59,24 @@ jobs:
             exit 1
           fi
 
-      - run: npm ci --no-audit --no-fund
+      - run: bun install --frozen-lockfile
 
       - name: Check that package.json and exhibit --version match the tag
-        run: node scripts/check-version.js "$TAG"
+        run: bun scripts/check-version.js "$TAG"
 
-      - run: npm run lint
+      - run: bun run lint
 
-      - run: npm test
+      - run: bun run test
 
-      # The Action installs Exhibit with npm ci --omit=dev in its own folder (action.yml). Do the
+      # The Action installs Exhibit with bun install --production in its own folder (action.yml). Do the
       # same in a clean copy of the tagged commit, with no dev packages, and run it, so a release
       # always installs and starts.
       - name: Build Exhibit the way the Action installs it
         run: |
           mkdir "$RUNNER_TEMP/exhibit"
           git archive "$GITHUB_SHA" | tar -x -C "$RUNNER_TEMP/exhibit"
-          (cd "$RUNNER_TEMP/exhibit" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
-          node scripts/check-version.js "$TAG" "$RUNNER_TEMP/exhibit"
+          (cd "$RUNNER_TEMP/exhibit" && bun install --frozen-lockfile --production --ignore-scripts)
+          bun scripts/check-version.js "$TAG" "$RUNNER_TEMP/exhibit"
 
       # The notes say how to pin this release. GitHub adds the list of merged PRs after them.
       - name: Make the release

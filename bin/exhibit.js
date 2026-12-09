@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import { readFileSync } from 'node:fs';
 import { backtestCommand } from '../src/commands/backtest.js';
 import { check } from '../src/commands/check.js';
