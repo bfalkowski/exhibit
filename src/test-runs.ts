@@ -199,12 +199,17 @@ async function runSide({ cwd, sha, side, tag = side, command, results, timeoutSe
 
 // Makes each path in the worktree `folder` what it is at the commit `sha`: git checks out the
 // paths that the commit has, and Exhibit removes the others.
-async function putFiles(folder, { sha, paths }) {
+//
+// The paths are file names from the change, and git reads a name such as ":(glob)**" as a
+// pattern, which would check out the whole commit. GIT_LITERAL_PATHSPECS makes git read each one
+// as the name of one file.
+export async function putFiles(folder, { sha, paths }) {
   if (paths.length === 0) return;
-  const { stdout } = await run('git', ['ls-tree', '-r', '-z', '--name-only', sha, '--', ...paths], { cwd: folder, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const env = { ...process.env, GIT_LITERAL_PATHSPECS: '1' };
+  const { stdout } = await run('git', ['ls-tree', '-r', '-z', '--name-only', sha, '--', ...paths], { cwd: folder, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const there = new Set(stdout.split('\0').filter((path) => path !== ''));
   const kept = paths.filter((path) => there.has(path));
-  if (kept.length > 0) await run('git', ['checkout', sha, '--', ...kept], { cwd: folder });
+  if (kept.length > 0) await run('git', ['checkout', sha, '--', ...kept], { cwd: folder, env });
   await Promise.all(paths.filter((path) => !there.has(path)).map((path) => rm(join(folder, path), { force: true })));
 }
 
