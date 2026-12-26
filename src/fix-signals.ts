@@ -97,7 +97,11 @@ export async function classifyWithTracker(pr, signals, tracker, { saved, reuse =
     if (oldAnswer !== undefined) return { ...fromOld(), problem: `the ${signals[at]} signal could not check ${key}, so the PR keeps the answer saved in the history file (${old.issue}). ${error.message}` };
     return { ...none, problem: `the ${signals[at]} signal could not check ${key}, so it does not match. ${error.message}`, unanswered: { signal: signals[at], key, reason: error.message } };
   }
-  return { classification: classifyFix(pr, signals, ticketOf(tracker, found)), problem: null, ticket: tracker.record(key, found), unanswered: null };
+  // The tracker does not know the key that the PR names. The author picks the title and the
+  // branch, so a key that leads nowhere must not make the PR "no fix" without a person: it is
+  // unanswered, as when the tracker could not be asked.
+  const unknown = found === null ? { signal: signals[at], key, reason: `${tracker.displayName} has no ticket ${key}.` } : null;
+  return { classification: classifyFix(pr, signals, ticketOf(tracker, found)), problem: null, ticket: tracker.record(key, found), unanswered: unknown };
 }
 
 // The tracker's answer as classifyFix takes it, or null when the tracker does not know the issue.

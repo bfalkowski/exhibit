@@ -37,10 +37,12 @@ test('settings.jira.issue_types replaces the default list of bug types', async (
   assert.deepEqual(await classify('PAY-482: Crash on empty cart', settings), { fix: false, fix_signal: null });
 });
 
-test('an unknown key (404) does not match and gives no problem', async () => {
+// The author picks the title, so a key that Jira does not know must not settle "no fix" alone:
+// the answer is unanswered, and exhibit check makes it a gap for a person.
+test('an unknown key (404) does not match, gives no problem, and is unanswered', async () => {
   const { tracker } = jira();
   const result = await classifyWithTracker(pr('PAY-404: Something'), SIGNALS, tracker);
-  assert.deepEqual(result, { classification: { fix: false, fix_signal: null }, problem: null, ticket: { issue: 'jira:PAY-404', type: null }, unanswered: null });
+  assert.deepEqual(result, { classification: { fix: false, fix_signal: null }, problem: null, ticket: { issue: 'jira:PAY-404', type: null }, unanswered: { signal: 'tracker:jira', key: 'PAY-404', reason: 'Jira has no ticket PAY-404.' } });
   assert.deepEqual(tracker.counts(), { requests: 1, not_found: 1 });
 });
 

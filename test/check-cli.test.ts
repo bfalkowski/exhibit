@@ -788,3 +788,23 @@ test('check --pr stops with the verdict error when Jira refuses the token', asyn
   assert.match(summary, /^Verdict: \*\*error\*\*/m);
   assert.doesNotMatch(summary, /secret-jira-token/);
 });
+
+// The author picks the PR's title. A key that Jira does not know made the PR "no fix", so the
+// failing-before for fixes was skipped and the PR met the policy. Now it is a tracker gap. A key
+// that Jira knows as a Story is a real answer, and gives no gap.
+test('check --pr with a ticket key that Jira does not know needs a person, and a key of a Story does not', async (t) => {
+  const env = { JIRA_API_TOKEN: 'secret-jira-token' };
+  const unknown = await checkWithJira(t, { title: 'PAY-404: Change the app', env });
+  assert.deepEqual([unknown.evidence.classification.fix, unknown.evidence.classification.fix_signal], [false, null]);
+  assert.equal(unknown.evidence.requirements[0].status, 'skipped');
+  assert.equal(unknown.evidence.verdict, 'needs_person');
+  assert.equal(unknown.code, 1);
+  assert.deepEqual(unknown.evidence.gaps.map((gap) => [gap.type, gap.status]), [['tracker', 'missing']]);
+  assert.match(unknown.evidence.gaps[0].how_to_fix, /^Jira could not say whether PAY-404 is a bug, so Exhibit cannot tell whether this PR is a fix, and the failing-before for fixes did not run\. Jira has no ticket PAY-404\. /);
+  assert.deepEqual(checkExhibit(unknown.evidence), []);
+
+  const story = await checkWithJira(t, { title: 'PAY-483: Change the app', env });
+  assert.deepEqual(story.evidence.gaps, []);
+  assert.equal(story.evidence.verdict, 'meets_policy');
+  assert.equal(story.code, 0);
+});
