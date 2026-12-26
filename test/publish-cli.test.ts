@@ -378,7 +378,7 @@ test('readStoredExhibits keeps an exhibit that names the PR and head of its path
   put(13, HEAD_1, exhibit(99, HEAD_1));
   put(14, HEAD_1, exhibit(14, 'b'.repeat(40)));
   const heads = new Map([[12, HEAD_1], [13, HEAD_1], [14, HEAD_1]]);
-  const { exhibits, bad } = await readStoredExhibits(dir, { storage: 'local', local_path: 'stored' }, heads, { check: checkExhibit });
+  const { exhibits, bad } = await readStoredExhibits(dir, { storage: 'local', local_path: 'stored' }, heads);
   assert.deepEqual([...exhibits.keys()], [12]);
   assert.deepEqual(bad, [`stored/prs/13/${HEAD_1}.json`, `stored/prs/14/${HEAD_1}.json`]);
 });

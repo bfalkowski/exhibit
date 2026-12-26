@@ -99,7 +99,7 @@ test('only the steps that call gh get the token, and the job as a whole does not
 test('each action that is not GitHub\'s or Exhibit\'s own is pinned to a commit', () => {
   for (const file of ['ci.yml', 'exhibit.yml', 'release.yml']) {
     const jobs = parse(readFileSync(join(root, '.github/workflows', file), 'utf8')).jobs;
-    const uses = Object.values(jobs).flatMap((job) => job.steps.map((step) => step.uses).filter(Boolean));
+    const uses = Object.values<any>(jobs).flatMap((job) => job.steps.map((step) => step.uses).filter(Boolean));
     assert.ok(uses.length > 0, file);
     for (const used of uses) {
       if (used.startsWith('actions/') || used.startsWith('bfalkowski/exhibit@')) continue;

@@ -256,14 +256,15 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
   const firstRunDetails = firstStop ? { firstOutput, ...(failedFirst.length > 0 ? { failedInFirstRun: failedFirst } : { firstRunStop: firstStop.stop }) } : {};
   // Stryker says how many files it found to mutate. Fewer than Exhibit gave it means that Stryker
   // did not see a changed file, so a run with no mutant for that file says nothing about its tests.
+  const first = firstDetails(firstRunDetails);
   if (typeof outcome.filesFound === 'number' && outcome.filesFound < files.length) {
     const paths = files.map((file) => file.path);
-    return fixed('error', { reason: `Stryker found ${outcome.filesFound} of the ${files.length} changed JavaScript and TypeScript files to mutate.`, output, mutated, test_files: testFiles, ...firstDetails(firstRunDetails) },
+    return fixed('error', { reason: `Stryker found ${outcome.filesFound} of the ${files.length} changed JavaScript and TypeScript files to mutate.`, output, mutated, test_files: testFiles, ...first },
       `Exhibit gave Stryker ${files.length} changed ${files.length === 1 ? 'file' : 'files'} to mutate (${paths.slice(0, LISTED).join(', ')}${paths.length > LISTED ? `, and ${paths.length - LISTED} more` : ''}), and Stryker found ${outcome.filesFound}, so Exhibit has no catch rate for the rest. Stryker does not read a file that its ignore rules leave out, such as one in node_modules or in a folder that .gitignore names. Read ${output}. A person must judge how strong the tests are.`);
   }
   if (!outcome.complete && !outcome.timedOut) {
     const why = outcome.code === null ? `was stopped by the signal ${outcome.signal}` : `exited with code ${outcome.code}`;
-    const details = { reason: `Stryker ${why} before it finished.`, output, mutated, test_files: testFiles, ...firstDetails(firstRunDetails) };
+    const details = { reason: `Stryker ${why} before it finished.`, output, mutated, test_files: testFiles, ...first };
     if (firstStop) {
       const secondStop = coverageStop(outcome);
       let what;

@@ -986,7 +986,7 @@ test('filesFound reads how many files Stryker found to mutate from its log', () 
 
 // Stryker leaves out files that its ignore rules name. When it finds fewer files than the change
 // has, a complete run with no mutant for the missing file must not count as met.
-for (const [name, found, status] of [['fewer files than the change has, the requirement is an error', 0, 'error'], ['every file of the change, the run is judged as before', 1, 'met']]) {
+for (const [name, found, status] of [['fewer files than the change has, the requirement is an error', 0, 'error'], ['every file of the change, the run is judged as before', 1, 'met']] as const) {
   test(`when Stryker finds ${name}`, async (t) => {
     const fixture = buildRepo(t, { heads: { fix: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': WEAK_TEST } } });
     const collect = mutationCollector({

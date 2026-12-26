@@ -241,7 +241,7 @@ test('the Jira request follows no redirect, and a redirect reply stops the run',
     asked.push(options);
     return new Response('', { status: 302, headers: { location: 'https://other.example/rest/api/2/issue/PAY-482' } });
   };
-  const tracker = createJiraTracker({ settings: { site: SITE }, token: 'secret-jira-token', fetch: redirecting });
+  const tracker = createJiraTracker({ settings: { site: SITE }, token: 'secret-jira-token', email: undefined, fetch: redirecting });
   await assert.rejects(tracker.ticket('PAY-482'), (error) => {
     assert.ok(error instanceof ToolError);
     assert.match(error.message, /answered 302, a redirect, for \/rest\/api\/2\/issue\/PAY-482\. Exhibit does not follow it/);
