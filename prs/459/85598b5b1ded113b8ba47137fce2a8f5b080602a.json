@@ -1,0 +1,59 @@
+{
+  "exhibit_version": "0.1.0",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "868a273d189af44a3a41ca0c556f8ff9a34227b2a80d92f6913cf60558d39e8e"
+  },
+  "repo": "bfalkowski/exhibit",
+  "pr": 459,
+  "base": "ebd40a23d084dacbd65d1009875038110a7f4c21",
+  "head": "85598b5b1ded113b8ba47137fce2a8f5b080602a",
+  "classification": {
+    "kinds": [
+      "docs"
+    ],
+    "risk": "low",
+    "fix": true,
+    "fix_signal": "branch:fix/",
+    "feature": false,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "probe",
+      "params": {
+        "name": "links",
+        "run": "bun scripts/check-links.ts README.md CLAUDE.md docs examples"
+      },
+      "kinds": [
+        "docs"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 600,
+        "output": ".exhibit/probes/links/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 54
+    }
+  ],
+  "verdict": "meets_policy",
+  "gaps": [],
+  "checks_by_author": {
+    "builder": 1,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "node": "22.x",
+    "os": "linux"
+  },
+  "created_at": "2026-12-26T17:43:51.395Z"
+}
