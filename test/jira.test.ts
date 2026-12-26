@@ -230,3 +230,25 @@ test('a PR that a not_pr: signal names is no fix, and Jira is not asked, but a s
   const other = await classifyWithTracker({ ...pr('PAY-482: Crash'), number: 10 }, signals, tracker);
   assert.deepEqual(other.classification, { fix: true, fix_signal: 'jira:PAY-482' });
 });
+
+// The request holds the Jira token. A redirect could send it to another host, so Exhibit asks
+// fetch not to follow one, and stops the run when Jira answers with one.
+test('the Jira request follows no redirect, and a redirect reply stops the run', async () => {
+  const asked = [];
+  const redirecting = async (url, options) => {
+    asked.push(options);
+    return new Response('', { status: 302, headers: { location: 'https://other.example/rest/api/2/issue/PAY-482' } });
+  };
+  const tracker = createJiraTracker({ settings: { site: SITE }, token: 'secret-jira-token', fetch: redirecting });
+  await assert.rejects(tracker.ticket('PAY-482'), (error) => {
+    assert.ok(error instanceof ToolError);
+    assert.match(error.message, /answered 302, a redirect, for \/rest\/api\/2\/issue\/PAY-482\. Exhibit does not follow it/);
+    assert.doesNotMatch(error.message, /secret-jira-token/);
+    return true;
+  });
+  assert.equal(asked[0].redirect, 'manual');
+
+  // A normal reply is read as before, with the same option.
+  const { tracker: normal } = jira();
+  assert.equal((await normal.ticket('PAY-482')).bug, true);
+});
