@@ -65,6 +65,9 @@ export async function publish(argv, { cwd, env = {}, fetch, stdout }) {
   let forge = null;
   if (options.comment) {
     if (exhibit.repo === null && options.repo === null) throw new ToolError(`${options.evidence} names no repo, so --comment does not know where the PR is. Run exhibit check with --pr N --repo owner/name.`);
+    // The check job runs the change's code, which can rewrite the evidence file, and the repo name
+    // goes into the path of each request.
+    if (exhibit.repo !== null && !forgeModule.isRepoName(exhibit.repo)) throw new ToolError(`${options.evidence} names the repo "${exhibit.repo}", which is not a repo name like owner/name, so nothing was stored. Run exhibit check again.`);
     const token = env[forgeModule.tokenEnv];
     if (!token) throw new ToolError(`${forgeModule.tokenEnv} is not set. --comment posts on the PR in ${forgeModule.displayName}, so set it to a token that can write PR comments, for example ${forgeModule.tokenExample}.`);
     forge = forgeModule.connect({ repo: exhibit.repo ?? options.repo, token, fetch });

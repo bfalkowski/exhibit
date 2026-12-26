@@ -343,8 +343,9 @@ function permissionWords(permission) {
   return `the permissions ${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
-// A GitHub repo name is owner/name, and each part uses only letters, digits, _, . and -.
-const REPO_NAME = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+// A GitHub repo name is owner/name, and each part uses only letters, digits, _, . and -. A part
+// of only dots, such as "..", is no name: in a URL path it would lead to another API route.
+const REPO_NAME = /^(?!\.+\/)[A-Za-z0-9_.-]+\/(?!\.+$)[A-Za-z0-9_.-]+$/;
 
 // The GitHub forge module's static rules: what a command asks before it has a forge. A command
 // picks the module first, then asks it everything: whether --repo is a repo name, which env
@@ -674,9 +675,12 @@ export function createGitHubForge({ repo, ...client }) {
     // a stray mention of such a repo never stops the run. A 5xx is another repo too, but that
     // answer is not kept, so the next call asks again. A refused token (401) and a rate limit
     // still throw, because every later request would fail too.
+    // The name can come from a PR body, so text that is not a repo name is another repo, and no
+    // request is made for it.
     async sameRepo(named) {
       const key = named.toLowerCase();
       if (key === repo.toLowerCase()) return true;
+      if (!REPO_NAME.test(named)) return false;
       try {
         return await once(`same ${key}`, async () => {
           let found;

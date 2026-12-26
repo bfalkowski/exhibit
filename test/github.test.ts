@@ -221,6 +221,9 @@ test('the GitHub forge module holds its static rules: the repo name check, the t
   assert.equal(GITHUB_FORGE.tokenExample, 'GITHUB_TOKEN=$(gh auth token)');
   assert.equal(GITHUB_FORGE.isRepoName('bfalkowski/Building58'), true);
   assert.equal(GITHUB_FORGE.isRepoName('not a repo'), false);
+  // A part of only dots would lead to another API route, so it is no repo name.
+  for (const dots of ['../..', '../user', 'acme/..', './widgets', 'acme/.']) assert.equal(GITHUB_FORGE.isRepoName(dots), false, dots);
+  for (const fine of ['acme/.github', 'a.b/c..d', 'acme/widgets.js']) assert.equal(GITHUB_FORGE.isRepoName(fine), true, fine);
   const forge = GITHUB_FORGE.connect({ repo: 'acme/widgets', token: 't', fetch: widgets() });
   assert.equal(forge.name, 'github');
   assert.equal(forge.displayName, 'GitHub');
@@ -350,6 +353,11 @@ test('sameRepo says whether a repo name leads to this repo, as an old name does 
   assert.equal(await forge.sameRepo('acme/gadgets'), false);
   // A name GitHub does not know, or a private repo the token cannot read, is not this repo.
   assert.equal(await forge.sameRepo('gone/widgets'), false);
+  // A name from a PR body with a part of only dots is not a repo name, so GitHub is not asked.
+  const before = asked.length;
+  assert.equal(await forge.sameRepo('../user'), false);
+  assert.equal(await forge.sameRepo('acme/..'), false);
+  assert.equal(asked.length, before);
   // Each name costs one request at most, in any case, and this repo is read once, for defaultBranch too.
   assert.equal(await forge.sameRepo('OldAcme/Widgets'), true);
   assert.equal(await forge.sameRepo('acme/gadgets'), false);

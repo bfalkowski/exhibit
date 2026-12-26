@@ -268,6 +268,12 @@ test('--pr and --repo must match the exhibit when there is one', async (t) => {
     await assert.rejects(run(github, ['--pr', bad]), { message: new RegExp(`^--pr must be a PR number, such as 12, not "${bad}"\\.`) });
   }
   await assert.rejects(run(github, ['--repo', 'widgets']), { message: /^--repo must look like owner\/name, not "widgets"\./ });
+  // The repo name in the file goes into the path of each request, so one that is no repo name
+  // is refused before any request.
+  write({ ...forPr7(NEEDS_PERSON), repo: '../user' });
+  await assert.rejects(run(github, ['--comment']), { message: /names the repo "\.\.\/user", which is not a repo name like owner\/name, so nothing was stored/ });
+  assert.deepEqual(github.calls, []);
+  write(forPr7(NEEDS_PERSON));
   const same = await run(github, ['--comment', '--pr', '7', '--repo', 'Acme/Widgets']);
   assert.equal(same.code, 0);
   assert.deepEqual(github.calls, ['POST /graphql', 'POST /repos/acme/widgets/issues/7/comments']);
