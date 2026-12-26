@@ -1,0 +1,315 @@
+{
+  "exhibit_version": "0.1.0",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "868a273d189af44a3a41ca0c556f8ff9a34227b2a80d92f6913cf60558d39e8e"
+  },
+  "repo": "bfalkowski/exhibit",
+  "pr": 460,
+  "base": "e53295432bdac0f820ccc8640da461120e4d02af",
+  "head": "2c7f8fc75df7c6221509ad964d51d72705387f68",
+  "classification": {
+    "kinds": [
+      "docs",
+      "source",
+      "tooling"
+    ],
+    "risk": "high",
+    "fix": true,
+    "fix_signal": "branch:fix/",
+    "feature": false,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "probe",
+      "params": {
+        "name": "links",
+        "run": "bun scripts/check-links.ts README.md CLAUDE.md docs examples"
+      },
+      "kinds": [
+        "docs"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 600,
+        "output": ".exhibit/probes/links/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 64
+    },
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "source",
+        "tooling"
+      ],
+      "status": "met",
+      "details": {
+        "base": {
+          "passed": 984,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 1009,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "failed_on_head": []
+      },
+      "author": "builder",
+      "duration_ms": 236509
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "source"
+      ],
+      "status": "met",
+      "details": {
+        "test_files": [
+          "test/check-cli.test.ts",
+          "test/github.test.ts",
+          "test/jira.test.ts",
+          "test/mutation.test.ts",
+          "test/policy.test.ts",
+          "test/pr-comment.test.ts",
+          "test/probe.test.ts",
+          "test/publish-cli.test.ts",
+          "test/release.test.ts",
+          "test/skip.test.ts",
+          "test/test-process.test.ts",
+          "test/test-runs.test.ts"
+        ],
+        "tests": [
+          {
+            "name": "test/check-cli.test.ts > check --pr with a ticket key that Jira does not know needs a person, and a key of a Story does not",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/github.test.ts > sameRepo says whether a repo name leads to this repo, as an old name does after a rename or a transfer",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/github.test.ts > the GitHub forge module holds its static rules: the repo name check, the token and how to connect",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/jira.test.ts > an unknown key (404) does not match, gives no problem, and is unanswered",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/jira.test.ts > the Jira request follows no redirect, and a redirect reply stops the run",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/policy.test.ts > readPolicy reads settings.jira for the tracker:jira signal, and refuses a bad one",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/release.test.ts > each action that is not GitHub's or Exhibit's own is pinned to a commit",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/release.test.ts > only the steps that call gh get the token, and the job as a whole does not",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/skip.test.ts > the PR comment shows who added the label as it is when it is a login, and as inline code when it is not",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/typecheck.test.ts > this checkout passes its own type check",
+            "on_base": "failed"
+          }
+        ],
+        "passed_on_base": [
+          "test/check-cli.test.ts > --policy must be a file in the repo",
+          "test/check-cli.test.ts > --policy reads the policy from another path, and a change to that file is a policy change",
+          "test/check-cli.test.ts > --shadow gives exit 0 for a bad argument too, and summary.md says why",
+          "test/check-cli.test.ts > --shadow gives exit 0 for needs_person, and the files still say needs_person",
+          "test/check-cli.test.ts > --shadow gives exit 0 for verdict error, and so does a failure before a verdict",
+          "test/check-cli.test.ts > SIGHUP while a probe runs stops the probe, removes the head worktree, and ends by the signal",
+          "test/check-cli.test.ts > SIGINT while a probe runs stops the probe, removes the head worktree, and ends by the signal",
+          "test/check-cli.test.ts > SIGTERM while a probe runs stops the probe, removes the head worktree, and ends by the signal",
+          "test/check-cli.test.ts > a --policy file that neither the base nor the head commit has exits 2 and says the file is missing",
+          "test/check-cli.test.ts > a --policy file that only the head commit has is the policy change, with an empty policy from the base",
+          "test/check-cli.test.ts > a PR that adds a file under a source path is a feature, and one that only changes a file is not",
+          "test/check-cli.test.ts > a bad argument removes the old evidence.json too, and summary.md says error and why",
+          "test/check-cli.test.ts > a change to the policy is checked by the policy in the base commit, and still needs a person",
+          "test/check-cli.test.ts > a collector that throws gives verdict error and exit 2 from the command",
+          "test/check-cli.test.ts > a hidden probe counts as hidden, and its output is not in the exhibit",
+          "test/check-cli.test.ts > a policy path that goes through a linked folder is refused, and does not read as no policy",
+          "test/check-cli.test.ts > a policy that is a symlink in the base commit is refused, and --policy can name the real file",
+          "test/check-cli.test.ts > a probe gets the env that check() gets, without NODE_TEST_CONTEXT, as the test command does",
+          "test/check-cli.test.ts > a probe runs in the head worktree, and summary.md names its output and artifacts and says where they are",
+          "test/check-cli.test.ts > after a stop, check writes no evidence.json or summary.md, even when the collectors finish",
+          "test/check-cli.test.ts > check --pr N marks the PR as a fix when fix_signals has pr:N",
+          "test/check-cli.test.ts > check --pr asks Jira for tracker:jira, so a fix that only Jira shows needs failing-before",
+          "test/check-cli.test.ts > check --pr gives no tracker gap when Jira cannot answer and no rule needs a fix",
+          "test/check-cli.test.ts > check --pr gives no tracker gap when Jira cannot answer but the PR is a fix by an earlier signal, or names no issue",
+          "test/check-cli.test.ts > check --pr needs --repo, and leaves out --base",
+          "test/check-cli.test.ts > check --pr passes the body and the repo to the revert signal",
+          "test/check-cli.test.ts > check --pr reads the base, the head, the title and the labels from the forge",
+          "test/check-cli.test.ts > check --pr stops with the verdict error when Jira refuses the token",
+          "test/check-cli.test.ts > check --pr with a 503 or a 400 from Jira for the PR's issue says so in summary.md, and needs a person",
+          "test/check-cli.test.ts > check --pr with no GITHUB_TOKEN says to set it, and asks the forge nothing",
+          "test/check-cli.test.ts > check --pr with tracker:jira and no JIRA_API_TOKEN asks no Jira, says so in summary.md, and needs a person",
+          "test/check-cli.test.ts > check exits 0 for meets_policy and writes evidence.json and summary.md",
+          "test/check-cli.test.ts > check exits 1 for a change to evidence.yml",
+          "test/check-cli.test.ts > check exits 1 for needs_person, and evidence.json passes the schema",
+          "test/check-cli.test.ts > check exits 2 on a bad policy",
+          "test/check-cli.test.ts > check exits 2 when Exhibit fails, and leaves no old verdict behind",
+          "test/check-cli.test.ts > check without --pr knows no PR number, so a pr:N signal does not match",
+          "test/check-cli.test.ts > each probe starts in a clean head worktree, so it cannot see the files of the probe before it",
+          "test/check-cli.test.ts > the policy comes from the base commit, so an edit on disk does not change the verdict",
+          "test/check-cli.test.ts > the policy is read from the top of the repo, also when exhibit check runs in a subfolder",
+          "test/check-cli.test.ts > the schema takes an exhibit with no feature_signal, as one stored before the field, and refuses a signal of another form",
+          "test/check-cli.test.ts > the time limit comes from settings.probe_timeout_seconds, and old probe files are removed",
+          "test/check-cli.test.ts > two runs on the same commits give the same files, apart from timing fields",
+          "test/check-cli.test.ts > with no policy in the base commit, a policy on disk is not read",
+          "test/github.test.ts > a 403 for a secondary rate limit with no wait headers waits one minute, then asks again",
+          "test/github.test.ts > a 403 rate limit that asks for too long a wait does not blame a missing permission",
+          "test/github.test.ts > a 403 that is not a rate limit fails at once",
+          "test/github.test.ts > a 403 that is not a rate limit keeps the text that names both causes",
+          "test/github.test.ts > a 403 that is not a rate limit names the permission the request needs",
+          "test/github.test.ts > a 403 with no requests left waits until the reset time, then asks again",
+          "test/github.test.ts > a 429 never blames a missing permission",
+          "test/github.test.ts > a 429 says the rate limit is used up, even when it names no wait",
+          "test/github.test.ts > a 429 with retry-after waits that many seconds, then asks again",
+          "test/github.test.ts > a GraphQL rate limit that asks for too long a wait fails with a plain message, and does not wait",
+          "test/github.test.ts > a GraphQL reply that says the rate limit is used up waits until the reset, then asks again",
+          "test/github.test.ts > a GraphQL reply with an error fails with its message, and a FORBIDDEN error names the permissions",
+          "test/github.test.ts > a GraphQL secondary rate limit waits one minute, then asks again",
+          "test/github.test.ts > a PR whose files, reviews, comments and CI results need more than one page gets them all",
+          "test/github.test.ts > a rate limit that is still there after the waits says so, and does not tell you to check the token",
+          "test/github.test.ts > a retry-after date that has passed asks again at once",
+          "test/github.test.ts > a retry-after given as an HTTP date waits until that time, then asks again",
+          "test/github.test.ts > a retry-after that is not whole seconds or an HTTP date is no retry-after",
+          "test/github.test.ts > a write that is still a secondary rate limit after three waits says the rate limit is used up, not to check the token",
+          "test/github.test.ts > ciResults keeps GitHub order for statuses with the same createdAt and ids it cannot read",
+          "test/github.test.ts > ciResults lists commit statuses oldest first, by id within the same second, as the REST combined status does",
+          "test/github.test.ts > each wait for a secondary rate limit is twice the one before, plus a random spread",
+          "test/github.test.ts > getAll reads the list out of an object reply when told which field holds it",
+          "test/github.test.ts > getOne does not wait an hour for a retry-after: it fails with a tool error",
+          "test/github.test.ts > getOne waits on a 429 with retry-after, then asks again and returns the object",
+          "test/github.test.ts > it does not wait longer than 15 minutes for a reset",
+          "test/github.test.ts > it stops after three waits and says the rate limit is used up",
+          "test/github.test.ts > it stops after three waits for a secondary rate limit",
+          "test/github.test.ts > only secondary-limit waits count toward the longer wait",
+          "test/github.test.ts > sameRepo: a repo the token cannot read is another repo, and only a refused token or a rate limit stops the run",
+          "test/github.test.ts > the GitHub forge gives CI results in one shape: check runs first, then commit statuses, each with a URL",
+          "test/github.test.ts > the GitHub forge gives PRs, files, reviews and comments in forge-neutral shapes",
+          "test/github.test.ts > the GitHub forge gives the PRs of a commit, one PR and an issue in forge-neutral shapes",
+          "test/jira.test.ts > a 200 reply with no issue type or created date stops the run, as a wrong site or a login page gives it for every key",
+          "test/jira.test.ts > a Jira 5xx does not match and gives a problem for that PR, as a GitHub 5xx does in SZZ",
+          "test/jira.test.ts > a Jira site that cannot be reached stops the run with a ToolError",
+          "test/jira.test.ts > a PR that a not_pr: signal names is no fix, and Jira is not asked, but a saved record stays",
+          "test/jira.test.ts > a kept line with a saved record for the same issue is classified from it, with no request",
+          "test/jira.test.ts > a key whose Jira issue is a Bug matches, and fix_signal names the issue",
+          "test/jira.test.ts > a key whose Jira issue is a Story does not match",
+          "test/jira.test.ts > a line that is read asks Jira, and keeps its saved record when Jira answers 5xx",
+          "test/jira.test.ts > a refused Jira token stops the run, and the message holds no token",
+          "test/jira.test.ts > a saved record for another issue, or with another found_field, does not answer, so Jira is asked",
+          "test/jira.test.ts > each key is asked for once per tracker, and a signal before tracker:jira that matches asks nothing",
+          "test/jira.test.ts > revert and tracker:jira in one list: the first signal that matches wins, and a revert first asks Jira nothing",
+          "test/jira.test.ts > settings.jira.issue_types replaces the default list of bug types",
+          "test/jira.test.ts > the answer gives the record that a history line saves, with what Jira said",
+          "test/jira.test.ts > the issue created date comes back in UTC, from Jira's +0000 or -0500 form",
+          "test/jira.test.ts > the token goes in a header: Bearer alone, or Basic with JIRA_EMAIL for Jira Cloud",
+          "test/jira.test.ts > ticketKey finds the key at the start of the title, else at the start of the branch",
+          "test/jira.test.ts > when a signal before tracker:jira matches, Jira is not asked and the saved record stays",
+          "test/jira.test.ts > with no token, a saved record answers with no problem, and a PR with none does not match",
+          "test/jira.test.ts > with no tracker, as with no token, tracker:jira matches nothing and the other signals still work",
+          "test/jira.test.ts > with the \"where found\" setting, a QA-found bug is a fix but not an escaped defect",
+          "test/policy.test.ts > a key with nothing under it is the same as no key",
+          "test/policy.test.ts > readPolicy accepts a hidden probe, a bare failing-before and a min of 0 or 1",
+          "test/policy.test.ts > readPolicy accepts not_pr: with a PR number, and refuses a bad value, a repeat or a PR that is also pr:",
+          "test/policy.test.ts > readPolicy accepts pr: with a PR number, like the other types",
+          "test/policy.test.ts > readPolicy accepts revert, a signal with no value, and refuses it with a value",
+          "test/policy.test.ts > readPolicy accepts title_after_key: like the other types",
+          "test/policy.test.ts > readPolicy accepts title_after_tag: like the other types",
+          "test/policy.test.ts > readPolicy gives an empty policy with the default fix signals when there is no file",
+          "test/policy.test.ts > readPolicy names NaN and infinity in a version message, not null",
+          "test/policy.test.ts > readPolicy names every bad field at once, one on each line",
+          "test/policy.test.ts > readPolicy now checks the rest of the file too, not only fix_signals",
+          "test/policy.test.ts > readPolicy reads a mutation_python for each Python project, and refuses a folder name that names no project",
+          "test/policy.test.ts > readPolicy reads the marks of equivalent mutants, and an empty list is no marks",
+          "test/policy.test.ts > readPolicy reads the storage settings, and refuses a storage that is not data-branch or local",
+          "test/policy.test.ts > readPolicy refuses a bad risk",
+          "test/policy.test.ts > readPolicy refuses a fix signal with a line break, without showing the schema regex",
+          "test/policy.test.ts > readPolicy refuses a kind with no match, risk or needs, and an unknown field in a kind",
+          "test/policy.test.ts > readPolicy refuses a malformed fix_signals with a tool error that says what is wrong",
+          "test/policy.test.ts > readPolicy refuses a mark with no reason, an empty reason or an unknown field",
+          "test/policy.test.ts > readPolicy refuses a mutation min of NaN or infinity",
+          "test/policy.test.ts > readPolicy refuses a mutation min outside 0 to 1",
+          "test/policy.test.ts > readPolicy refuses a pr: signal that is in the list twice, and names both places",
+          "test/policy.test.ts > readPolicy refuses a pr: value that is not a PR number, with a message for each",
+          "test/policy.test.ts > readPolicy refuses a probe with no run",
+          "test/policy.test.ts > readPolicy refuses an unknown item type, and names the item",
+          "test/policy.test.ts > readPolicy refuses an unknown setting",
+          "test/policy.test.ts > readPolicy refuses an unknown top-level key",
+          "test/policy.test.ts > readPolicy refuses code that YAML reads as another type or as empty text, so a mark that never matches does not hide",
+          "test/policy.test.ts > readPolicy refuses invalid YAML",
+          "test/policy.test.ts > readPolicy refuses two marks with the same key, and names both places",
+          "test/policy.test.ts > readPolicy uses a custom fix_signals list in place of the defaults",
+          "test/policy.test.ts > readPolicy uses the default fix signals when evidence.yml has no settings.fix_signals",
+          "test/policy.test.ts > the evidence item rules are the same under kinds and under default",
+          "test/policy.test.ts > the example policy in docs/index.html passes",
+          "test/policy.test.ts > the example policy in spec 8.1 passes, and readPolicy returns it as written",
+          "test/release.test.ts > the release job checks the version, lints, tests and builds before it makes the release",
+          "test/release.test.ts > the release workflow grants nothing by default, and its one job may only write contents",
+          "test/release.test.ts > the release workflow runs on a pushed version tag only, never on a branch or a PR",
+          "test/release.test.ts > the script exits 0 for the tag of this package.json, and runs the real CLI to check",
+          "test/release.test.ts > the script exits 1, with the reason, for a tag that differs from package.json",
+          "test/release.test.ts > the script exits 2 without a tag",
+          "test/release.test.ts > versionProblems gives nothing when the tag, package.json and exhibit --version agree",
+          "test/release.test.ts > versionProblems names each version that differs from the tag",
+          "test/release.test.ts > versionProblems refuses a tag that is not v and three numbers",
+          "test/skip.test.ts > check --pr in enforce mode: a needs_person PR with the label and a reason exits 0, and the exhibit records the skip",
+          "test/skip.test.ts > check --pr: a label with no reason, or a reason with no label, still exits 1, and the summary says why",
+          "test/skip.test.ts > check --pr: a skip does not let verdict error through, and in shadow mode it changes nothing",
+          "test/skip.test.ts > exhibit publish writes the skip to the data branch with the exhibit, and shows it in the comment",
+          "test/skip.test.ts > readSkip records both parts, says which part is missing, and asks who labelled only when there is a label",
+          "test/skip.test.ts > summary.md names the skip, its reason and who added the label, and keeps the verdict",
+          "test/skip.test.ts > summary.md says why half a skip changes nothing",
+          "test/skip.test.ts > the PR comment shows the skip, with the reason as inline code so it cannot mention anyone",
+          "test/skip.test.ts > the exit code: a full skip turns needs_person into 0 in enforce mode, and nothing else changes",
+          "test/skip.test.ts > the reason is the text after \"Exhibit skip:\" on the first line that has some",
+          "test/skip.test.ts > the schema allows the skip record, and still checks it and the rest of the exhibit"
+        ],
+        "did_not_load_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 106574
+    }
+  ],
+  "verdict": "meets_policy",
+  "gaps": [],
+  "checks_by_author": {
+    "builder": 3,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "node": "22.x",
+    "os": "linux"
+  },
+  "created_at": "2026-12-26T18:35:40.713Z"
+}
