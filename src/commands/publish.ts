@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { readErrorReason } from '../check.ts';
@@ -11,6 +11,10 @@ import { DEFAULT_DATA_BRANCH, DEFAULT_LOCAL_PATH, exhibitPath, STORAGE_TARGETS, 
 import { ToolError } from '../tool-error.ts';
 
 const USAGE = 'Usage: exhibit publish --evidence FILE [--policy FILE] [--storage data-branch|local] [--data-branch NAME] [--remote NAME] [--local-path DIR] [--comment] [--pr N] [--repo owner/name] [--head SHA] [--enforce] [--json]';
+
+// The largest evidence file that publish stores: 5 mebibytes. A real exhibit has a few kilobytes,
+// and one with long lists of mutants some hundreds.
+export const MOST_EVIDENCE_BYTES = 5 * 1024 * 1024;
 
 // `exhibit publish --evidence FILE`
 // Stores one exhibit, the evidence.json that exhibit check wrote (spec 7 and 9.12). exhibit check
@@ -41,6 +45,10 @@ export async function publish(argv, { cwd, env = {}, fetch, stdout }) {
   // GitHub is the only forge today, so the command picks its module first and asks it the rest.
   const forgeModule = GITHUB_FORGE;
   const options = parseOptions(argv, forgeModule);
+  // The check job runs the change's code, which can write any file here. Publish stores the file
+  // on the data branch, so one that is far larger than any exhibit is refused before it is read.
+  const size = await stat(resolve(cwd, options.evidence)).then((found) => found.size, () => 0);
+  if (size > MOST_EVIDENCE_BYTES) throw new ToolError(`${options.evidence} has ${size} bytes, more than the ${MOST_EVIDENCE_BYTES} that publish stores, so nothing was stored. An exhibit is far smaller. Run exhibit check again.`);
   const text = await readFile(resolve(cwd, options.evidence), 'utf8').catch((error) => {
     if (error.code === 'ENOENT') return null;
     throw new ToolError(`could not read ${options.evidence}: ${error.message}`);

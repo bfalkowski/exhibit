@@ -5,7 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MOST_EVIDENCE_BYTES } from '../src/commands/publish.ts';
 import { checkExhibit } from '../src/exhibit-schema.ts';
+import { readStoredExhibits } from '../src/storage.ts';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
 
 dropGitEnv();
@@ -343,4 +345,40 @@ test('--head must be a full commit SHA', (t) => {
   assert.equal(run.status, 2);
   assert.match(run.stderr, new RegExp(`^exhibit: ${file} is the exhibit for PR 12 in acme/widgets at ${HEAD_1}, not for PR 12 in acme/widgets at ${long}, so nothing was stored\\.`));
   assert.equal(fixture.git(fixture.remote, 'for-each-ref', 'refs/heads/exhibit-data'), '');
+});
+
+// The check job runs the change's code, which can write any file as evidence.json. Publish stores
+// that file, so one far larger than any exhibit must not reach the data branch.
+test('an evidence file larger than the limit gives exit 2 and stores nothing, and one under it is stored', (t) => {
+  const fixture = buildFixture(t);
+  const folder = join(fixture.dir, 'stored');
+  const huge = { ...exhibit(12, HEAD_1), flaky_tests: ['x'.repeat(MOST_EVIDENCE_BYTES)] };
+  const file = fixture.writeExhibit(fixture.dir, 'evidence.json', huge);
+  const refused = runPublish(fixture, fixture.repo, file, ['--storage', 'local', '--local-path', folder]);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /evidence\.json has \d+ bytes, more than the 5242880 that publish stores, so nothing was stored/);
+  assert.equal(existsSync(folder), false);
+
+  const fine = fixture.writeExhibit(fixture.dir, 'evidence.json', { ...exhibit(12, HEAD_1), flaky_tests: ['x'.repeat(1000)] });
+  const stored = runPublish(fixture, fixture.repo, fine, ['--storage', 'local', '--local-path', folder]);
+  assert.equal(stored.status, 0, stored.stderr);
+  assert.equal(existsSync(join(folder, 'prs', '12', `${HEAD_1}.json`)), true);
+});
+
+// The backtest reads stored exhibits by the PR and head commit in their path. A file that names
+// another PR or head inside is not that exhibit, and must not stand in for the other PR.
+test('readStoredExhibits keeps an exhibit that names the PR and head of its path, and leaves out one that names another', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'exhibit-stored-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const put = (pr, head, content) => {
+    mkdirSync(join(dir, 'stored', 'prs', String(pr)), { recursive: true });
+    writeFileSync(join(dir, 'stored', 'prs', String(pr), `${head}.json`), JSON.stringify(content));
+  };
+  put(12, HEAD_1, exhibit(12, HEAD_1));
+  put(13, HEAD_1, exhibit(99, HEAD_1));
+  put(14, HEAD_1, exhibit(14, 'b'.repeat(40)));
+  const heads = new Map([[12, HEAD_1], [13, HEAD_1], [14, HEAD_1]]);
+  const { exhibits, bad } = await readStoredExhibits(dir, { storage: 'local', local_path: 'stored' }, heads, { check: checkExhibit });
+  assert.deepEqual([...exhibits.keys()], [12]);
+  assert.deepEqual(bad, [`stored/prs/13/${HEAD_1}.json`, `stored/prs/14/${HEAD_1}.json`]);
 });
