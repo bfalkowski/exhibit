@@ -42,6 +42,8 @@ export function skipApplies(exhibit) {
   return exhibit.verdict === 'needs_person' && exhibit.skip?.status === 'recorded';
 }
 
+const LOGIN = /^[A-Za-z0-9-]+(\[bot\])?$/;
+
 // The lines about the skip for summary.md and the PR comment, or none when there is no skip.
 // `enforce` is false in shadow mode. `quote` formats the reason for the place it goes.
 export function describeSkip(exhibit, { enforce, quote = (text) => text }) {
@@ -53,7 +55,9 @@ export function describeSkip(exhibit, { enforce, quote = (text) => text }) {
   if (skip.status === 'no-label') {
     return [`The PR body says why it is skipped, but the PR does not have the label ${SKIP_LABEL}. A reason with no label is not a skip, so it changes nothing. Add the label to skip.`];
   }
-  const by = skip.by === null ? 'someone the forge does not name' : skip.by;
+  // A login holds only letters, digits and hyphens, and a bot's ends in [bot]. Any other text is
+  // not a login the forge gave, so it is quoted like the reason.
+  const by = skip.by === null ? 'someone the forge does not name' : LOGIN.test(skip.by) ? skip.by : quote(skip.by);
   const lines = [`Skip, read at head commit ${skip.head.slice(0, 7)}: the label ${SKIP_LABEL} was added by ${by}. Reason: ${quote(skip.reason)}`];
   if (!enforce) lines.push('Shadow mode, so the skip changes nothing. It is recorded and counted.');
   else if (exhibit.verdict === 'needs_person') lines.push('The verdict stays needs_person, but the skip lets the PR through. It is recorded and counted.');

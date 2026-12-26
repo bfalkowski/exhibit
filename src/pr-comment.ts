@@ -25,7 +25,7 @@ export function renderComment(exhibit, { enforce, link, where }) {
   const skip = describeSkip(exhibit, { enforce, quote: codeSpan });
   if (skip.length > 0) lines.push(skip.join(' '), '');
   const noRule = exhibit.gaps.some((gap) => gap.type === 'no-rule');
-  const kinds = c.kinds.length > 0 ? c.kinds.join(', ') : `none matched, so ${noRule ? 'no rule covers this change' : 'the default rules apply'}`;
+  const kinds = c.kinds.length > 0 ? c.kinds.map(plain).join(', ') : `none matched, so ${noRule ? 'no rule covers this change' : 'the default rules apply'}`;
   lines.push(`Kinds of change: ${kinds}. Risk: ${c.risk}.`, '');
 
   if (exhibit.gaps.length === 0) {
@@ -33,8 +33,8 @@ export function renderComment(exhibit, { enforce, link, where }) {
   } else {
     lines.push(`**Gaps (${exhibit.gaps.length})**`, '');
     exhibit.gaps.slice(0, MOST_GAPS_SHOWN).forEach((gap, i) => {
-      const name = gap.name ? ` ${gap.name}` : '';
-      lines.push(`${i + 1}. ${gap.type}${name}: ${gap.status}. ${oneLine(gap.how_to_fix)}`);
+      const name = gap.name ? ` ${plain(gap.name)}` : '';
+      lines.push(`${i + 1}. ${gap.type}${name}: ${gap.status}. ${plain(gap.how_to_fix)}`);
     });
     const rest = exhibit.gaps.length - MOST_GAPS_SHOWN;
     if (rest > 0) lines.push('', `And ${rest} more ${rest === 1 ? 'gap' : 'gaps'}. The full exhibit lists them all.`);
@@ -65,6 +65,15 @@ export function renderErrorComment(reason, { enforce }) {
 // A gap's text on one line, so it stays inside its list item.
 function oneLine(text) {
   return text.replace(/\s*\n\s*/g, ' ');
+}
+
+// Text from the exhibit on one line, so that it cannot add markup to a comment that the token's
+// account posts. A gap's words can hold names from the change, such as the name of a failed test,
+// and the check job runs the change's code, which can rewrite the whole evidence file. So "<"
+// cannot start an HTML tag or a hidden comment, "](" cannot make a link or an image, and "@"
+// cannot mention anyone: a zero-width space follows it. The words still read the same.
+export function plain(text) {
+  return oneLine(String(text)).replace(/</g, '&lt;').replace(/\]\(/g, ']&#40;').replace(/@/g, '@\u200b');
 }
 
 // `text` as inline code, so that a reason from the PR body cannot add markup or mention anyone in

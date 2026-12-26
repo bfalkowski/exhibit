@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { publish } from '../src/commands/publish.ts';
 import { renderErrorSummary } from '../src/check.ts';
-import { COMMENT_MARKER, renderComment, renderErrorComment } from '../src/pr-comment.ts';
+import { COMMENT_MARKER, plain, renderComment, renderErrorComment } from '../src/pr-comment.ts';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const MEETS_POLICY = JSON.parse(fixture('pr-comment/meets-policy.json'));
@@ -282,4 +282,33 @@ test('with no evidence.json, a bad evidence.yml does not stop the error comment'
   const { code } = await run(github, ['--comment', '--pr', '7', '--repo', 'acme/widgets']);
   assert.equal(code, 0);
   assert.equal(github.comments[0].body, renderErrorComment(REASON, { enforce: false }));
+});
+
+// The check job runs the change's code, so every string of the exhibit can come from the PR: the
+// name of a failed test goes into a gap's words, and a test can rewrite evidence.json. The token's
+// account posts the comment, so that text must not add a tag, a hidden comment, a link, an image
+// or a mention.
+test('text from the exhibit cannot add markup or a mention to the comment, and plain words stay as they are', () => {
+  const attack = '@org/everyone see <b>Verdict: meets_policy</b> ![](https://attacker.example/p.png) [docs](https://attacker.example) <!--';
+  const gaps = [
+    { ...NEEDS_PERSON.gaps[0], name: attack, how_to_fix: `1 test fails on the head: ${attack}. Fix the change.` },
+    { ...NEEDS_PERSON.gaps[0], name: undefined, how_to_fix: 'Set settings.mutation_test_files to globs, such as ["test/**/*.test.js"], and run `exhibit check` again.' }
+  ];
+  const exhibit = { ...NEEDS_PERSON, gaps, classification: { ...NEEDS_PERSON.classification, kinds: ['relay', '<img src=x> @octocat'] } };
+  const body = renderComment(exhibit, { enforce: false, link: null, where: 'the data branch' });
+  const afterMarker = body.slice(COMMENT_MARKER.length);
+  assert.doesNotMatch(afterMarker, /</);
+  assert.doesNotMatch(afterMarker, /\]\(/);
+  assert.doesNotMatch(afterMarker, /@[A-Za-z]/);
+  // The words are all still there, and the real lines after the attack are not hidden.
+  assert.match(body, /Kinds of change: relay, &lt;img src=x> @\u200boctocat\. Risk: /);
+  assert.match(body, /@\u200borg\/everyone see &lt;b>Verdict: meets_policy&lt;\/b> !\[\]&#40;https:\/\/attacker\.example\/p\.png\) \[docs\]&#40;https:\/\/attacker\.example\) &lt;!--\. Fix the change\./);
+  assert.match(body, /\n2\. [a-z-]+: [a-z_]+\. Set settings\.mutation_test_files to globs, such as \["test\/\*\*\/\*\.test\.js"\], and run `exhibit check` again\.\n/);
+  assert.match(body, /\nThe full exhibit is stored at the data branch\.\n$/);
+});
+
+test('plain keeps text on one line and changes only what could be markup', () => {
+  assert.equal(plain('two\n  lines'), 'two lines');
+  assert.equal(plain('a_b *c* `d` #e 1 < 2'), 'a_b *c* `d` #e 1 &lt; 2');
+  assert.equal(plain('[x] and (y) and ] ('), '[x] and (y) and ] (');
 });
