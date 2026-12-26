@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runInGroup, runProbe } from '../src/probe.ts';
+import { CREDENTIALS, commandEnv, runInGroup, runProbe } from '../src/probe.ts';
 
 // A worktree folder for the probe to run in, and an output folder, both removed after the test.
 function setup(t) {
@@ -289,3 +289,26 @@ for (const [form, command, args] of [
     assert.equal(env.NODE_TEST_CONTEXT, 'child-v8');
   });
 }
+
+// The command runs code from the change. A test in a PR could read a token from its env and send
+// it out, so runInGroup gives it none of the credentials that Exhibit or the gh CLI reads.
+for (const [form, command, args] of [
+  ['a shell command', 'echo "mark=${MARK-unset} github=${GITHUB_TOKEN-unset} gh=${GH_TOKEN-unset} jira=${JIRA_API_TOKEN-unset} email=${JIRA_EMAIL-unset} claude=${ANTHROPIC_API_KEY-unset}"', null],
+  ['a program with args', '/bin/sh', ['-c', 'echo "mark=${MARK-unset} github=${GITHUB_TOKEN-unset} gh=${GH_TOKEN-unset} jira=${JIRA_API_TOKEN-unset} email=${JIRA_EMAIL-unset} claude=${ANTHROPIC_API_KEY-unset}"']]
+]) {
+  test(`runInGroup drops the credentials from the env of ${form}, and keeps the rest`, async (t) => {
+    const where = setup(t);
+    const logFile = join(where.dir, 'run.log');
+    const env = { PATH: process.env.PATH, MARK: 'kept', GITHUB_TOKEN: 'g', GH_TOKEN: 'h', JIRA_API_TOKEN: 'j', JIRA_EMAIL: 'e', ANTHROPIC_API_KEY: 'a' };
+    const outcome = await runInGroup(command, { cwd: where.worktree, logFile, timeoutMs: 10000, env, args });
+    assert.equal(outcome.code, 0);
+    assert.equal(readFileSync(logFile, 'utf8'), 'mark=kept github=unset gh=unset jira=unset email=unset claude=unset\n');
+    // The caller's env is not changed: Exhibit still reads its own tokens from it.
+    assert.equal(env.GITHUB_TOKEN, 'g');
+  });
+}
+
+test('commandEnv drops every name in CREDENTIALS and NODE_TEST_CONTEXT, and keeps a name that only looks like one', () => {
+  const env = { ...Object.fromEntries(CREDENTIALS.map((name) => [name, 'x'])), NODE_TEST_CONTEXT: 'child-v8', MY_APP_TOKEN: 'kept', PATH: '/bin' };
+  assert.deepEqual(commandEnv(env), { MY_APP_TOKEN: 'kept', PATH: '/bin' });
+});

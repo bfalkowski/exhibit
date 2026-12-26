@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildExhibit, renderSummary } from '../src/check.ts';
 import { checkExhibit } from '../src/exhibit-schema.ts';
 import { shuffleBySeed } from '../src/mutant-order.ts';
-import { changedLines, coverageRunStop, describeMutation, failedInFirstRun, judge, mutationCollector, readOutcome, runStrykerProcess, testsThatReach } from '../src/mutation.ts';
+import { changedLines, coverageRunStop, describeMutation, failedInFirstRun, filesFound, judge, mutationCollector, readOutcome, runStrykerProcess, strykerPattern, testsThatReach } from '../src/mutation.ts';
 import { stringify as stringifyYaml } from 'yaml';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
 
@@ -950,4 +950,92 @@ test('a change that takes a call out of a try with a catch needs a person, thoug
   const stillMissing = await never({ params: { min: 0.8 } }, noGlobs);
   assert.equal(stillMissing.status, 'missing');
   assert.match(stillMissing.how_to_fix, /mutation_test_files[\s\S]*src\/flat\.js:2/);
+});
+
+// A file name from the change can hold glob characters, as a Next.js route folder does. Stryker
+// reads each mutate entry as a glob, so the raw name matched no file: Stryker made no mutant, and
+// the requirement was met with no test of the tests.
+test('a changed file whose path holds glob characters is mutated like any other', async (t) => {
+  const weakTest = WEAK_TEST.replace('../src/inside.js', '../src/[id]/inside.js');
+  const fixture = buildRepo(t, {
+    startFiles: { 'src/[id]/inside.js': OLD_CODE },
+    heads: { weak: { 'src/[id]/inside.js': NEW_CODE, 'test/inside.test.js': weakTest } }
+  });
+  const weak = exhibitCheck(fixture, 'weak');
+  assert.equal(weak.status, 1, weak.stderr + weak.stdout);
+  const evidence = JSON.parse(read(fixture.repo, 'evidence.json'));
+  const item = evidence.requirements[0];
+  assert.equal(item.status, 'failed');
+  assert.deepEqual(item.details.mutated, [{ path: 'src/[id]/inside.js', lines: [[2, 2]] }]);
+  assert.ok(item.details.n > 0);
+  assert.ok(item.details.survivors.some((mutant) => mutant.file === 'src/[id]/inside.js'), JSON.stringify(item.details.survivors));
+});
+
+test('strykerPattern leaves a plain path as it is, and makes each glob character match only itself', () => {
+  assert.equal(strykerPattern('src/plain-name_1.test.js'), 'src/plain-name_1.test.js');
+  assert.equal(strykerPattern('app/[id]/page.tsx'), 'app/[[]id[]]/page.tsx');
+  assert.equal(strykerPattern('src/a(1)*?.js'), 'src/a[(]1[)][*][?].js');
+  assert.equal(strykerPattern('src/{a,b}.js'), 'src/?a,b?.js');
+});
+
+test('filesFound reads how many files Stryker found to mutate from its log', () => {
+  assert.equal(filesFound('09:00:00 (1) INFO ProjectReader Found 2 of 14 file(s) to be mutated.\n'), 2);
+  assert.equal(filesFound('09:00:00 (1) WARN ProjectReader Warning: No files found for mutation with the given glob expressions. As a result, a dry-run will be performed\n'), 0);
+  assert.equal(filesFound('09:00:00 (1) INFO Stryker started\n'), null);
+});
+
+// Stryker leaves out files that its ignore rules name. When it finds fewer files than the change
+// has, a complete run with no mutant for the missing file must not count as met.
+for (const [name, found, status] of [['fewer files than the change has, the requirement is an error', 0, 'error'], ['every file of the change, the run is judged as before', 1, 'met']] as const) {
+  test(`when Stryker finds ${name}`, async (t) => {
+    const fixture = buildRepo(t, { heads: { fix: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': WEAK_TEST } } });
+    const collect = mutationCollector({
+      runStryker: async () => ({ mutants: [], complete: true, timedOut: false, code: 0, signal: null, failedInFirstRun: [], coverageRunStop: null, filesFound: found }),
+      runTwins: async () => []
+    });
+    const result = await collect({ params: { min: 0.8 } }, { cwd: fixture.repo, base: 'start', head: 'fix', settings: { mutation_test_files: ['test/*.test.js'] }, env: gitEnv(fixture.home) });
+    assert.equal(result.status, status, JSON.stringify(result));
+    if (status === 'error') assert.match(result.how_to_fix, /gave Stryker 1 changed file to mutate \(src\/inside\.js\), and Stryker found 0/);
+  });
+}
+
+// Code in a language that no adapter covers cannot be checked, so it must never count as "no code".
+// A Vue component and a shell script were on neither list, so a change to one was met.
+test('a change to code in a language with no adapter is skipped, also for Vue and shell, and a change to docs is still met', async (t) => {
+  const never = mutationCollector({ runStryker: async () => assert.fail('Stryker should not run') });
+  for (const path of ['web/Cart.vue', 'scripts/deploy.sh', 'db/migrate.SQL']) {
+    const skipped = await never({ params: { min: 0.9 } }, collectorRepo(t, { [path]: 'code\n' }));
+    assert.equal(skipped.status, 'skipped', path);
+    assert.deepEqual(skipped.details.no_adapter, [path]);
+  }
+  const docs = await never({ params: { min: 0.9 } }, collectorRepo(t, { 'docs/guide.md': 'words\n', 'config/app.yml': 'a: 1\n' }));
+  assert.equal(docs.status, 'met');
+});
+
+// Code that is not a test can sit under a name that looks like one, such as a folder named spec.
+// Exhibit does not mutate it, so the result must name it for a person to check.
+test('a code file that counts as a test only by its name is listed as not mutated, and one that the test globs match is not listed', async (t) => {
+  const never = mutationCollector({ runStryker: async () => assert.fail('Stryker should not run') });
+  const hidden = await never({ params: { min: 0.9 } }, collectorRepo(t, { 'src/spec/pay.js': NEW_CODE, 'test/inside.test.js': WEAK_TEST }));
+  assert.equal(hidden.status, 'met');
+  assert.deepEqual(hidden.details.left_out_as_tests, ['src/spec/pay.js']);
+  assert.match(describeMutation(hidden.details), /Not mutated, because the path names a test and settings\.mutation_test_files does not match it: src\/spec\/pay\.js\. Check that it holds only test code\./);
+
+  const onlyTests = await never({ params: { min: 0.9 } }, collectorRepo(t, { 'test/inside.test.js': WEAK_TEST }));
+  assert.equal(onlyTests.status, 'met');
+  assert.equal('left_out_as_tests' in onlyTests.details, false);
+  assert.doesNotMatch(describeMutation(onlyTests.details), /Not mutated/);
+});
+
+// The reporter's file holds each mutant's status. A test file comes from the change, and one that
+// knew the file's name could add lines that say "Killed". So the test process does not get the
+// name. This test file fails when it can see it, and Stryker stops on a failing test.
+test('a test process of a Stryker run cannot see the name of the reporter\'s file', async (t) => {
+  const peeking = WEAK_TEST + "test('the reporter file is not named', () => { assert.equal(process.env.EXHIBIT_MUTANTS_FILE, undefined); assert.equal(process.env.EXHIBIT_MUTANT_SEED, undefined); });\n";
+  const fixture = buildRepo(t, { heads: { weak: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': peeking } } });
+  const weak = exhibitCheck(fixture, 'weak');
+  const item = JSON.parse(read(fixture.repo, 'evidence.json')).requirements[0];
+  assert.equal(item.status, 'failed', JSON.stringify(item.details));
+  assert.ok(item.details.n > 0);
+  assert.equal(weak.status, 1, weak.stderr + weak.stdout);
 });

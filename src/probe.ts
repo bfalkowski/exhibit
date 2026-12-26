@@ -157,8 +157,9 @@ function unwatchGroup(kill) {
 //
 // It drops NODE_TEST_CONTEXT from the env. node:test sets it when Exhibit itself runs under
 // node:test. With it, a node:test run in the command sends its results to that parent run and
-// writes no JUnit file. Probes, test runs and mutation runs all start here, so all get the same
-// env.
+// writes no JUnit file. It also drops the credentials in CREDENTIALS: the command runs code from
+// the change, and that code must not read the tokens that Exhibit itself uses. Probes, test runs
+// and mutation runs all start here, so all get the same env.
 //
 // After a stop it never gives back a result, so nothing starts after it. It still closes the log
 // file first: Bun ends the whole process when it collects a file handle that is still open.
@@ -177,13 +178,24 @@ export async function runInGroup(command, { cwd, logFile, timeoutMs, env = proce
 
 const STOPPED = Symbol('stopped');
 
+// The env variables that hold a credential Exhibit reads, or one the gh CLI reads. No command
+// that runs the change's code gets them (spec 9.6).
+export const CREDENTIALS = Object.freeze(['GITHUB_TOKEN', 'GH_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'JIRA_API_TOKEN', 'JIRA_EMAIL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']);
+
+// A copy of `env` for a command that runs the change's code: without NODE_TEST_CONTEXT, and
+// without the credentials.
+export function commandEnv(env) {
+  const clean = { ...env };
+  delete clean.NODE_TEST_CONTEXT;
+  for (const name of CREDENTIALS) delete clean[name];
+  return clean;
+}
+
 async function runLogged(command, log, { cwd, timeoutMs, env, args }) {
   // The stop can come while the log file opens. Check again, so no command starts after it.
   if (stopping) return STOPPED;
   const output = log === null ? 'ignore' : log.fd;
-  const clean = { ...env };
-  delete clean.NODE_TEST_CONTEXT;
-  const options = { cwd, env: clean, detached: true, stdio: ['ignore', output, output] };
+  const options = { cwd, env: commandEnv(env), detached: true, stdio: ['ignore', output, output] };
   const child = args === null ? spawn(command, { ...options, shell: '/bin/sh' }) : spawn(command, args, options);
   const killGroup = () => {
     try {

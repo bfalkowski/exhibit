@@ -68,8 +68,8 @@
           "properties": {
             "site": {
               "type": "string",
-              "pattern": "^https?://[^\\s/]+(/\\S*)?$",
-              "description": "The Jira site, such as https://acme.atlassian.net (spec 9.1)."
+              "pattern": "^https://[^\\s/]+(/\\S*)?$",
+              "description": "The Jira site, such as https://acme.atlassian.net (spec 9.1). It must start with https://, because Exhibit sends the Jira token to it."
             },
             "issue_types": {
               "type": "array",

@@ -305,6 +305,8 @@ test('readPolicy reads settings.jira for the tracker:jira signal, and refuses a 
   await refuses(t, 'settings:\n  jira:\n    site: https://acme.atlassian.net\n    escaped_values: [Production]\n', /^evidence\.yml settings\.jira\.escaped_values needs found_field/);
   await refuses(t, 'settings:\n  jira:\n    issue_types: [Bug]\n', /settings\.jira/);
   await refuses(t, 'settings:\n  jira:\n    site: https://acme.atlassian.net\n    token: abc\n', /settings\.jira has a field the schema does not allow: token/);
+  // Exhibit sends the Jira token to the site, so plain http is refused, and https is read.
+  await refuses(t, 'settings:\n  jira:\n    site: http://jira.example.com\n', /^evidence\.yml settings\.jira\.site/);
 });
 
 // A mark for one equivalent mutant (spec 9.5), for the tests to break one field at a time.

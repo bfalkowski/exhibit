@@ -262,3 +262,14 @@ test('exhibit publish writes the skip to the data branch with the exhibit, and s
   assert.equal(posted.length, 1);
   assert.match(posted[0], /Skip, read at head commit 3333333: the label exhibit-skip was added by builder-bot\[bot\]\. Reason: `The probe needs a real phone\.` The verdict stays needs_person, but the skip lets the PR through\./);
 });
+
+// The check job runs the change's code, which can rewrite evidence.json, so `by` is not always a
+// login from the forge. The comment shows a login as it is, and any other text as inline code.
+test('the PR comment shows who added the label as it is when it is a login, and as inline code when it is not', () => {
+  const login = renderComment(withSkip({ ...RECORDED, by: 'octo-cat' }), { enforce: true, link: null, where: 'the data branch' });
+  assert.match(login, /the label exhibit-skip was added by octo-cat\. Reason: /);
+  const bot = renderComment(withSkip(RECORDED), { enforce: true, link: null, where: 'the data branch' });
+  assert.match(bot, /the label exhibit-skip was added by builder-bot\[bot\]\. Reason: /);
+  const forged = renderComment(withSkip({ ...RECORDED, by: '@org/everyone <b>ok</b>' }), { enforce: true, link: null, where: 'the data branch' });
+  assert.match(forged, /the label exhibit-skip was added by `@org\/everyone <b>ok<\/b>`\. Reason: /);
+});

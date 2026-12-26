@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { check } from '../src/commands/check.ts';
 import { checkExhibit } from '../src/exhibit-schema.ts';
-import { runTestsOnBaseAndHead } from '../src/test-runs.ts';
+import { putFiles, runTestsOnBaseAndHead } from '../src/test-runs.ts';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
 
 dropGitEnv();
@@ -488,4 +488,39 @@ test('a base run past the time limit keeps the tests that its JUnit file names a
   assert.match(requirement.details.base_timed_out.message, /its JUnit file names 2 tests that finished/);
   assert.equal(evidence.verdict, 'meets_policy');
   assertNoWorktreeLeft(fixture);
+});
+
+// putFiles gets file names from the change. Git reads a name such as ":(glob)**" as a pattern for
+// every file, so one odd file name put the whole head commit onto the base.
+test('putFiles reads a file name with pathspec magic as one file, and still puts a plain file', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'exhibit-put-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const home = join(dir, 'home');
+  const repo = join(dir, 'repo');
+  mkdirSync(home);
+  mkdirSync(repo);
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: gitEnv(home, { GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@example.com' }) }).trim();
+  const write = (path, text) => writeFileSync(join(repo, path), text);
+  git('init', '-q', '-b', 'main');
+  write('marker.txt', 'base\n');
+  write('plain.test.js', 'old\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  const base = git('rev-parse', 'HEAD');
+  write('marker.txt', 'head\n');
+  write('plain.test.js', 'new\n');
+  write(':(glob)**', 'odd\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'head');
+  const head = git('rev-parse', 'HEAD');
+  git('checkout', '-q', base);
+
+  await putFiles(repo, { sha: head, paths: [':(glob)**'] });
+  assert.equal(readFileSync(join(repo, ':(glob)**'), 'utf8'), 'odd\n');
+  assert.equal(readFileSync(join(repo, 'marker.txt'), 'utf8'), 'base\n');
+  assert.equal(readFileSync(join(repo, 'plain.test.js'), 'utf8'), 'old\n');
+
+  await putFiles(repo, { sha: head, paths: ['plain.test.js'] });
+  assert.equal(readFileSync(join(repo, 'plain.test.js'), 'utf8'), 'new\n');
+  assert.equal(readFileSync(join(repo, 'marker.txt'), 'utf8'), 'base\n');
 });

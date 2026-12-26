@@ -37,10 +37,12 @@ test('settings.jira.issue_types replaces the default list of bug types', async (
   assert.deepEqual(await classify('PAY-482: Crash on empty cart', settings), { fix: false, fix_signal: null });
 });
 
-test('an unknown key (404) does not match and gives no problem', async () => {
+// The author picks the title, so a key that Jira does not know must not settle "no fix" alone:
+// the answer is unanswered, and exhibit check makes it a gap for a person.
+test('an unknown key (404) does not match, gives no problem, and is unanswered', async () => {
   const { tracker } = jira();
   const result = await classifyWithTracker(pr('PAY-404: Something'), SIGNALS, tracker);
-  assert.deepEqual(result, { classification: { fix: false, fix_signal: null }, problem: null, ticket: { issue: 'jira:PAY-404', type: null }, unanswered: null });
+  assert.deepEqual(result, { classification: { fix: false, fix_signal: null }, problem: null, ticket: { issue: 'jira:PAY-404', type: null }, unanswered: { signal: 'tracker:jira', key: 'PAY-404', reason: 'Jira has no ticket PAY-404.' } });
   assert.deepEqual(tracker.counts(), { requests: 1, not_found: 1 });
 });
 
@@ -229,4 +231,26 @@ test('a PR that a not_pr: signal names is no fix, and Jira is not asked, but a s
   // Another PR still asks Jira.
   const other = await classifyWithTracker({ ...pr('PAY-482: Crash'), number: 10 }, signals, tracker);
   assert.deepEqual(other.classification, { fix: true, fix_signal: 'jira:PAY-482' });
+});
+
+// The request holds the Jira token. A redirect could send it to another host, so Exhibit asks
+// fetch not to follow one, and stops the run when Jira answers with one.
+test('the Jira request follows no redirect, and a redirect reply stops the run', async () => {
+  const asked = [];
+  const redirecting = async (url, options) => {
+    asked.push(options);
+    return new Response('', { status: 302, headers: { location: 'https://other.example/rest/api/2/issue/PAY-482' } });
+  };
+  const tracker = createJiraTracker({ settings: { site: SITE }, token: 'secret-jira-token', email: undefined, fetch: redirecting });
+  await assert.rejects(tracker.ticket('PAY-482'), (error) => {
+    assert.ok(error instanceof ToolError);
+    assert.match(error.message, /answered 302, a redirect, for \/rest\/api\/2\/issue\/PAY-482\. Exhibit does not follow it/);
+    assert.doesNotMatch(error.message, /secret-jira-token/);
+    return true;
+  });
+  assert.equal(asked[0].redirect, 'manual');
+
+  // A normal reply is read as before, with the same option.
+  const { tracker: normal } = jira();
+  assert.equal((await normal.ticket('PAY-482')).bug, true);
 });

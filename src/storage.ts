@@ -196,13 +196,16 @@ function git(cwd, args, { input, env = process.env } = {}) {
  * exhibit publish reads them. On the data branch, it reads the branch as the clone has it, from
  * refs/remotes/<remote>/<branch> and then refs/heads/<branch>, and fetches nothing. With no such
  * branch, or outside a clone, there are no exhibits. Returns { exhibits, where, bad }: a Map from
- * PR number to exhibit, the place it read, or null, and the paths whose file is not JSON or fails
- * `check`, which it leaves out.
+ * PR number to exhibit, the place it read, or null, and the paths whose file is not JSON, fails
+ * `check`, or names another PR or head commit than its path, which it leaves out.
  */
 export async function readStoredExhibits(cwd, settings, heads, { remote = 'origin', check = () => [] } = {}) {
   const exhibits = new Map();
   const bad = [];
-  const keep = (path, text) => {
+  // A file is the exhibit of the PR and head commit that its path names. One that says another PR
+  // or head inside is not that exhibit, so it is left out with the bad files, and it can never
+  // stand in for another PR.
+  const keep = (path, text, pr, head) => {
     let exhibit;
     try {
       exhibit = JSON.parse(text);
@@ -210,15 +213,15 @@ export async function readStoredExhibits(cwd, settings, heads, { remote = 'origi
       bad.push(path);
       return;
     }
-    if (check(exhibit).length > 0) bad.push(path);
-    else exhibits.set(exhibit.pr, exhibit);
+    if (check(exhibit).length > 0 || exhibit?.pr !== pr || exhibit?.head !== head) bad.push(path);
+    else exhibits.set(pr, exhibit);
   };
   if ((settings.storage ?? 'data-branch') === 'local') {
     const folder = settings.local_path ?? DEFAULT_LOCAL_PATH;
     for (const [pr, head] of heads) {
       const path = join(folder, `prs/${pr}/${head}.json`);
       const text = await readFile(resolve(cwd, path), 'utf8').catch(() => null);
-      if (text !== null) keep(path, text);
+      if (text !== null) keep(path, text, pr, head);
     }
     return { exhibits, where: folder, bad };
   }
@@ -234,7 +237,7 @@ export async function readStoredExhibits(cwd, settings, heads, { remote = 'origi
   const paths = new Set((await git(cwd, ['ls-tree', '-r', '--name-only', ref, '--', 'prs'])).split('\n').filter(Boolean));
   for (const [pr, head] of heads) {
     const path = `prs/${pr}/${head}.json`;
-    if (paths.has(path)) keep(`${path} on ${branch}`, await git(cwd, ['show', `${ref}:${path}`]));
+    if (paths.has(path)) keep(`${path} on ${branch}`, await git(cwd, ['show', `${ref}:${path}`]), pr, head);
   }
   return { exhibits, where: ref, bad };
 }

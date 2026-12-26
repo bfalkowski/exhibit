@@ -93,11 +93,16 @@ export function createJiraTracker({ settings, token, email, fetch }) {
     const path = `/rest/api/2/issue/${encodeURIComponent(key)}`;
     let response;
     try {
-      response = await fetch(`${site}${path}?fields=${fields}`, { headers: { accept: 'application/json', authorization, 'user-agent': 'exhibit' } });
+      // No redirect is followed: the request holds the token, and a redirect could send it to
+      // another host.
+      response = await fetch(`${site}${path}?fields=${fields}`, { redirect: 'manual', headers: { accept: 'application/json', authorization, 'user-agent': 'exhibit' } });
     } catch (error) {
       throw new ToolError(`could not reach Jira at ${site} (${error.message}). Check settings.jira.site in evidence.yml and the network, and try again.`);
     }
     counts.requests++;
+    if (response.status >= 300 && response.status < 400) {
+      throw new ToolError(`Jira at ${site} answered ${response.status}, a redirect, for ${path}. Exhibit does not follow it, because the request holds the Jira token. Set settings.jira.site in evidence.yml to the address that Jira itself uses.`);
+    }
     if (response.status === 404) {
       counts.not_found++;
       return null;
