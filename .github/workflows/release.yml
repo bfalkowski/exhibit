@@ -34,9 +34,10 @@ jobs:
     permissions:
       # Make the release, and move the major tag. Nothing else.
       contents: write
+    # The job's token is not here: only the two steps that call gh get it, so the install, the
+    # lint and the tests run without a token that can write.
     env:
       TAG: ${{ github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       # The whole history, to check that the tag is on the default branch. No saved token: the job
       # pushes nothing with git.
@@ -45,7 +46,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      # Not one of GitHub's own actions, so it is pinned to a commit, not to a tag that can move.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
 
@@ -80,6 +82,8 @@ jobs:
 
       # The notes say how to pin this release. GitHub adds the list of merged PRs after them.
       - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "The release $TAG is already there, so this run does not make it again."
@@ -100,6 +104,8 @@ jobs:
       # of an old version, such as v0.1.1 after v0.2.0, does not move it back. It counts releases,
       # not tags: a tag whose release run failed has no release, so it never holds v0 back.
       - name: Move the major tag to this release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           major="${TAG%%.*}"
           newest=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | grep -E "^$major\.[0-9]+\.[0-9]+\$" | sort -V | tail -n 1)

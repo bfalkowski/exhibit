@@ -17,7 +17,7 @@ branding:
 
 inputs:
   command:
-    description: The command to run, check or publish.
+    description: The command to run, check or publish. Run publish only for a PR from the same repo, never for one from a fork. It stores and posts the file that the check job made, and the check job runs the PR's code.
     required: false
     default: check
   policy:

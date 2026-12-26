@@ -80,3 +80,30 @@ test('the script exits 2 without a tag', () => {
   assert.equal(run.status, 2);
   assert.match(run.stderr, /Usage: bun scripts\/check-version\.ts <tag> \[<exhibit folder>\]/);
 });
+
+// The job's token can write to the repo. The install, the lint and the tests run code from
+// packages, so only the steps that call gh get the token.
+test('only the steps that call gh get the token, and the job as a whole does not', () => {
+  const { release } = workflow.jobs;
+  assert.equal('GH_TOKEN' in (release.env ?? {}), false);
+  const withToken = release.steps.filter((step) => step.env?.GH_TOKEN !== undefined);
+  assert.deepEqual(withToken.map((step) => step.name), ['Make the release', 'Move the major tag to this release']);
+  for (const step of release.steps) {
+    const callsGh = /(^|[\s(|;&])gh /m.test(step.run ?? '');
+    assert.equal(step.env?.GH_TOKEN !== undefined, callsGh, step.name ?? step.run ?? step.uses);
+  }
+});
+
+// A tag of an action can move to other code. GitHub's own actions and Exhibit's own release are
+// trusted by their tag. Every other action in a workflow of this repo is pinned to a commit.
+test('each action that is not GitHub\'s or Exhibit\'s own is pinned to a commit', () => {
+  for (const file of ['ci.yml', 'exhibit.yml', 'release.yml']) {
+    const jobs = parse(readFileSync(join(root, '.github/workflows', file), 'utf8')).jobs;
+    const uses = Object.values(jobs).flatMap((job) => job.steps.map((step) => step.uses).filter(Boolean));
+    assert.ok(uses.length > 0, file);
+    for (const used of uses) {
+      if (used.startsWith('actions/') || used.startsWith('bfalkowski/exhibit@')) continue;
+      assert.match(used, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, `${file}: ${used}`);
+    }
+  }
+});
