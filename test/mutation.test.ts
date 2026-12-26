@@ -1026,3 +1026,16 @@ test('a code file that counts as a test only by its name is listed as not mutate
   assert.equal('left_out_as_tests' in onlyTests.details, false);
   assert.doesNotMatch(describeMutation(onlyTests.details), /Not mutated/);
 });
+
+// The reporter's file holds each mutant's status. A test file comes from the change, and one that
+// knew the file's name could add lines that say "Killed". So the test process does not get the
+// name. This test file fails when it can see it, and Stryker stops on a failing test.
+test('a test process of a Stryker run cannot see the name of the reporter\'s file', async (t) => {
+  const peeking = WEAK_TEST + "test('the reporter file is not named', () => { assert.equal(process.env.EXHIBIT_MUTANTS_FILE, undefined); assert.equal(process.env.EXHIBIT_MUTANT_SEED, undefined); });\n";
+  const fixture = buildRepo(t, { heads: { weak: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': peeking } } });
+  const weak = exhibitCheck(fixture, 'weak');
+  const item = JSON.parse(read(fixture.repo, 'evidence.json')).requirements[0];
+  assert.equal(item.status, 'failed', JSON.stringify(item.details));
+  assert.ok(item.details.n > 0);
+  assert.equal(weak.status, 1, weak.stderr + weak.stdout);
+});

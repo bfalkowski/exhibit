@@ -7,6 +7,7 @@ import { INSTRUMENTER_CONSTANTS } from '@stryker-mutator/api/core';
 import { commonTokens, declareFactoryPlugin, PluginKind, tokens } from '@stryker-mutator/api/plugin';
 import { determineHitLimitReached, DryRunStatus, TestStatus, toMutantRunResult } from '@stryker-mutator/api/test-runner';
 import { BUN_FLAGS } from './bun-flags.ts';
+import { tailKeeper, testProcessEnv } from './test-process.ts';
 
 // A Stryker test runner plugin that Exhibit loads into each Stryker run (src/mutation.ts, spec
 // 9.5). Stryker loads this file, so Exhibit itself never imports it.
@@ -21,6 +22,9 @@ import { BUN_FLAGS } from './bun-flags.ts';
 // has bun test's count of failed tests failed: its failure message names the failed tests. A
 // process that stops before bun test prints that count, as when a test calls process.exit or a
 // signal kills the process, gives an error, as Stryker's tap runner does for a process that dies.
+//
+// The test process does not get the variables that only Exhibit's reporter reads, and Exhibit
+// keeps only the end of its output (src/test-process.ts).
 
 const HOOK = fileURLToPath(new URL('./bun-test-hook.cjs', import.meta.url));
 const FAIL_COUNT = /^\s*(\d+) fail$/m;
@@ -79,7 +83,7 @@ export class BunTestRunner {
     try {
       const out = join(dir, 'stryker.json');
       const env = {
-        ...process.env,
+        ...testProcessEnv(process.env),
         EXHIBIT_STRYKER_OUT: out,
         STRYKER_NAMESPACE: INSTRUMENTER_CONSTANTS.NAMESPACE,
         STRYKER_DRY_RUN: String(testOptions.dryRun === true),
@@ -118,11 +122,11 @@ function failureMessage(output) {
 function runBunTest(args, env) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    const chunks = [];
-    child.stdout.on('data', (chunk) => chunks.push(chunk));
-    child.stderr.on('data', (chunk) => chunks.push(chunk));
+    const kept = tailKeeper();
+    child.stdout.on('data', (chunk) => kept.add(chunk));
+    child.stderr.on('data', (chunk) => kept.add(chunk));
     child.once('error', reject);
-    child.once('close', (code, signal) => resolve({ code, signal, output: Buffer.concat(chunks).toString('utf8') }));
+    child.once('close', (code, signal) => resolve({ code, signal, output: kept.text() }));
   });
 }
 
