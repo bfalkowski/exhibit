@@ -30,7 +30,7 @@ const STRYKER_FILE = /\.(js|mjs|cjs|jsx|ts|mts|cts|tsx)$/;
 // Code in a language that no adapter covers yet. A change to such a file cannot be checked, so the
 // requirement is skipped, never met. Other files, such as docs and config, hold no code to mutate.
 // The mutmut adapter mutates Python (src/mutmut.ts).
-const NO_ADAPTER = /\.(go|rb|java|kt|scala|rs|cs|php|swift|c|cc|cpp|h|hpp)$/;
+const NO_ADAPTER = /\.(go|rb|java|kt|kts|scala|rs|cs|php|swift|c|cc|cpp|cxx|h|hpp|m|mm|vue|svelte|astro|sh|bash|zsh|fish|ps1|sql|lua|ex|exs|erl|dart|hs|clj|cljs|groovy|pl|pm|r|jl|zig|nim|fs|vb|sol)$/i;
 const STRYKER_BIN = join(dirname(require.resolve('@stryker-mutator/core/package.json')), 'bin', 'stryker.js');
 const BUN_RUNNER = fileURLToPath(new URL('./bun-test-runner.ts', import.meta.url));
 const BUN_SHIM = fileURLToPath(new URL('./stryker-bun-shim.ts', import.meta.url));
@@ -70,6 +70,16 @@ export function mutationCollector({ runStryker = runStrykerProcess, runMutmut = 
     // coverage run of the second, is flaky (spec 9.3 and 9.5).
     return passedInSecondCoverageRun(result.details) ? { ...result, flaky_tests: runResult.failedInFirstRun.map((failure) => failure.test) } : result;
   };
+}
+
+// A file path as an entry of Stryker's `mutate` option, which Stryker reads as a glob. A path from
+// the change can hold glob characters, as app/[id]/page.tsx does, and then the glob would match no
+// file, Stryker would make no mutant, and the requirement would look met. Stryker turns each
+// backslash into a slash, so a backslash cannot escape. Each of [ ] ( ) * ? goes in a bracket
+// class of its own, which matches only that character. A brace becomes ?, which matches any one
+// character: braces expand before brackets are read, so a bracket class cannot hold one.
+export function strykerPattern(path) {
+  return path.replace(/[[\]()*?]/g, (character) => `[${character}]`).replace(/[{}]/g, '?');
 }
 
 // True for a path that Exhibit never mutates: a test file (spec 9.4), or one that
@@ -146,8 +156,15 @@ async function mutationRun({ cwd, base, head, settings, env }, { runStryker, run
   const isTest = testFileMatcher(settings);
   const mutated = [];
   const noAdapter = [];
+  // Code files that count as tests only by their name or folder (spec 9.4), and that the policy's
+  // own test globs do not match. Code that is not a test can hide under such a name, so the
+  // result names these files, and a person can see that they were not mutated.
+  const leftOutAsTests = [];
   for (const [path, ranges] of await changedLines(cwd, base, head)) {
-    if (isTest(path)) continue;
+    if (isTest(path)) {
+      if ((STRYKER_FILE.test(path) || PYTHON_FILE.test(path)) && !testGlobs.some((glob) => matchesGlob(path, glob))) leftOutAsTests.push(path);
+      continue;
+    }
     if (STRYKER_FILE.test(path) || PYTHON_FILE.test(path)) mutated.push({ path, lines: ranges });
     else if (NO_ADAPTER.test(path)) noAdapter.push(path);
   }
@@ -156,7 +173,7 @@ async function mutationRun({ cwd, base, head, settings, env }, { runStryker, run
       `Exhibit cannot mutate ${noAdapter.join(', ')}: it has mutation adapters only for JavaScript and TypeScript (Stryker) and Python (mutmut). A person must judge how strong the tests are.`);
   }
   if (mutated.length === 0) {
-    return fixed('met', { reason: 'The change has no added or changed lines of JavaScript, TypeScript or Python outside the tests, so there is nothing to mutate.', ...counts([]), mutated: [] });
+    return fixed('met', { reason: 'The change has no added or changed lines of JavaScript, TypeScript or Python outside the tests, so there is nothing to mutate.', ...counts([]), mutated: [], ...(leftOutAsTests.length > 0 ? { left_out_as_tests: leftOutAsTests } : {}) });
   }
   const forStryker = mutated.filter((file) => STRYKER_FILE.test(file.path));
   const forMutmut = mutated.filter((file) => PYTHON_FILE.test(file.path));
@@ -191,7 +208,7 @@ async function mutationRun({ cwd, base, head, settings, env }, { runStryker, run
     // budget of its own, the same as a Stryker run, so a slow test cannot make it long.
     const testFiles = parts.find((part) => part.testFiles)?.testFiles ?? [];
     const twins = forStryker.length === 0 ? [] : await runTwins({ root, files: forStryker, testFiles, env, budgetMs: budgetSeconds * 1000, logDir: join(outDir, 'twins') });
-    return Object.assign({ budgetSeconds, mutated }, ...parts, {
+    return Object.assign({ budgetSeconds, mutated, leftOutAsTests }, ...parts, {
       twins,
       lineTexts: await lineTextsOf(root, mutated),
       mutants: parts.flatMap((part) => part.mutants),
@@ -220,7 +237,7 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
   }
   const reaching = await testsThatReach(root, allTests, files.map((file) => file.path));
   const testFiles = reaching.length > 0 ? reaching : allTests;
-  const mutate = files.flatMap(({ path, lines }) => lines.map(([from, to]) => `${path}:${from}-${to}`));
+  const mutate = files.flatMap(({ path, lines }) => lines.map(([from, to]) => `${strykerPattern(path)}:${from}-${to}`));
   const run = (log) => runStryker({ root, mutate, testFiles, budgetSeconds, seed, logFile: join(outDir, log), env });
   const firstOutput = `${MUTATION_DIR}/output.log`;
   let outcome = await run('output.log');
@@ -237,6 +254,13 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
   }
   const failedFirst = firstStop?.failed ?? [];
   const firstRunDetails = firstStop ? { firstOutput, ...(failedFirst.length > 0 ? { failedInFirstRun: failedFirst } : { firstRunStop: firstStop.stop }) } : {};
+  // Stryker says how many files it found to mutate. Fewer than Exhibit gave it means that Stryker
+  // did not see a changed file, so a run with no mutant for that file says nothing about its tests.
+  if (typeof outcome.filesFound === 'number' && outcome.filesFound < files.length) {
+    const paths = files.map((file) => file.path);
+    return fixed('error', { reason: `Stryker found ${outcome.filesFound} of the ${files.length} changed JavaScript and TypeScript files to mutate.`, output, mutated, test_files: testFiles, ...firstDetails(firstRunDetails) },
+      `Exhibit gave Stryker ${files.length} changed ${files.length === 1 ? 'file' : 'files'} to mutate (${paths.slice(0, LISTED).join(', ')}${paths.length > LISTED ? `, and ${paths.length - LISTED} more` : ''}), and Stryker found ${outcome.filesFound}, so Exhibit has no catch rate for the rest. Stryker does not read a file that its ignore rules leave out, such as one in node_modules or in a folder that .gitignore names. Read ${output}. A person must judge how strong the tests are.`);
+  }
   if (!outcome.complete && !outcome.timedOut) {
     const why = outcome.code === null ? `was stopped by the signal ${outcome.signal}` : `exited with code ${outcome.code}`;
     const details = { reason: `Stryker ${why} before it finished.`, output, mutated, test_files: testFiles, ...firstDetails(firstRunDetails) };
@@ -421,6 +445,7 @@ export function judge(runResult, min, marks = []) {
     complete,
     budget_seconds: budgetSeconds,
     mutated: runResult.mutated,
+    ...(runResult.leftOutAsTests?.length > 0 ? { left_out_as_tests: runResult.leftOutAsTests } : {}),
     test_files: runResult.testFiles,
     test_selection: runResult.testSelection,
     output: runResult.output,
@@ -735,10 +760,22 @@ export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds
       timeoutMs: budgetSeconds * 1000
     });
     const log = await readFile(logFile, 'utf8').catch(() => '');
-    return { ...readOutcome(await readFile(resultsFile, 'utf8'), outcome), failedInFirstRun: failedInFirstRun(log), coverageRunStop: coverageRunStop(log) };
+    return { ...readOutcome(await readFile(resultsFile, 'utf8'), outcome), failedInFirstRun: failedInFirstRun(log), coverageRunStop: coverageRunStop(log), filesFound: filesFound(log) };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+const FILES_FOUND = /Found (\d+) of \d+ file\(s\) to be mutated/;
+const NO_FILES_FOUND = 'No files found for mutation with the given glob expressions';
+
+// How many files Stryker found to mutate, read from Stryker's log: the number in its line "Found
+// N of M file(s) to be mutated", 0 when it warns that it found none, and null for a log with
+// neither line, as from a run that stopped before Stryker read the files.
+export function filesFound(log) {
+  const found = FILES_FOUND.exec(log);
+  if (found) return Number(found[1]);
+  return log.includes(NO_FILES_FOUND) ? 0 : null;
 }
 
 const FIRST_RUN_FAILED = 'One or more tests failed in the initial test run:';
@@ -851,6 +888,10 @@ function describeCounts(details) {
   else {
     const kept = details.killed + details.timeout;
     parts.push(` Catch rate ${details.catch_rate} (${kept} of ${details.n} mutants killed, ${details.timeout} of them by a timeout; 95% interval ${details.interval_95[0]} to ${details.interval_95[1]}).`);
+  }
+  if (details.left_out_as_tests?.length > 0) {
+    const files = details.left_out_as_tests;
+    parts.push(` Not mutated, because the path names a test and settings.mutation_test_files does not match it: ${files.slice(0, LISTED).join(', ')}${files.length > LISTED ? `, and ${files.length - LISTED} more` : ''}. Check that ${files.length === 1 ? 'it holds' : 'they hold'} only test code.`);
   }
   if (details.complete === false) parts.push(` The budget of ${details.budget_seconds} seconds ran out, so this is a sample.`);
   if (details.not_valid > 0) parts.push(` ${details.not_valid} mutants did not compile or broke the code at load, so they do not count.`);
