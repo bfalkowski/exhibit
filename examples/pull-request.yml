@@ -7,14 +7,14 @@
 # Copy this file to .github/workflows/exhibit.yml, and add evidence.yml at the top of the repo
 # (docs/spec.md section 8.1). The README lists the steps.
 #
-# Both jobs pin Exhibit to the release v0.1.0. Keep the same release in both jobs. Never use a
+# Both jobs pin Exhibit to the release v0.2.1. Keep the same release in both jobs. Never use a
 # branch such as main, or the major tag v0: they move, so in one run the check job and the publish
 # job could run different Exhibit code, and the job with the write token would run whatever that
 # branch or tag points to at that time. Never use ./ either: that is the PR's own copy of the code.
 #
-# The check job runs your tests with the shell on its PATH. The release v0.1.0 runs on the
-# runner's own Node. Later releases run on Bun, so set it up with oven-sh/setup-bun before the
-# Exhibit step. If your tests need a certain Node, set it up with actions/setup-node too.
+# Exhibit runs on Bun 1.4 or later, so both jobs set it up before the Exhibit step. The check job
+# runs your tests with the shell on its PATH. If your tests need a certain Node, set it up with
+# actions/setup-node too.
 #
 # Set enforce to the same value in both jobs. If only the check job has enforce: true, the check
 # fails, but the PR comment still says shadow mode.
@@ -52,6 +52,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Exhibit runs on Bun. Not one of GitHub's own actions, so it is pinned to a commit, not to a
+      # tag that can move.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4'
+
       # GitHub gives a PR from a fork a token that cannot write, so the publish job is skipped.
       - name: Say why the publish job is skipped
         if: github.event.pull_request.head.repo.full_name != github.repository
@@ -65,7 +71,7 @@ jobs:
       # enforce: false is shadow mode. The step succeeds whatever the verdict, and the job summary
       # shows the verdict. Set it to true to fail the step on needs_person and on error, and set
       # it to the same value in the publish job.
-      - uses: bfalkowski/exhibit@v0.1.0
+      - uses: bfalkowski/exhibit@v0.2.1
         with:
           command: check
           enforce: false
@@ -101,8 +107,14 @@ jobs:
           name: exhibit
           path: .exhibit
 
+      # Exhibit runs on Bun. Not one of GitHub's own actions, so it is pinned to a commit, not to a
+      # tag that can move.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4'
+
       # enforce must be the same as in the check job, so the comment says the right mode.
-      - uses: bfalkowski/exhibit@v0.1.0
+      - uses: bfalkowski/exhibit@v0.2.1
         with:
           command: publish
           comment: true

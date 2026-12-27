@@ -1,10 +1,10 @@
 # Exhibit checks its own pull requests, in shadow mode (docs/spec.md sections 10 and 13, S5).
-# This is examples/pull-request.yml with three changes. The check job sets up Bun 1.4, as the CI
-# workflow does, because evidence.yml runs this repo's tests. The check job has a time limit of 30
+# This is examples/pull-request.yml with two changes. Both jobs set up Bun 1.4.4, the version that
+# the CI workflow uses, where the example names 1.4. The check job has a time limit of 30
 # minutes, and the publish job one of 10 minutes, so a run that hangs does not take a runner for
 # 6 hours, GitHub's limit. The example leaves the limits out: each repo's tests take their own time.
 #
-# Both jobs run the Exhibit release v0.1.0, never ./ from the PR. With ./, a PR could change the
+# Both jobs run the Exhibit release v0.2.1, never ./ from the PR. With ./, a PR could change the
 # code that the publish job runs with its write token. To move to a newer release, change the tag
 # in both jobs, and in examples/pull-request.yml, in a PR of its own.
 name: Exhibit
@@ -40,8 +40,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The tests in evidence.yml run on Bun. The pinned release v0.1.0 runs on the runner's own
-      # Node, which GitHub's runners have.
+      # The tests in evidence.yml run on Bun, and so does the pinned release.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.4
@@ -56,7 +55,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Shadow mode: the step succeeds whatever the verdict. enforce: true is the person's decision.
-      - uses: bfalkowski/exhibit@v0.1.0
+      - uses: bfalkowski/exhibit@v0.2.1
         with:
           command: check
           enforce: false
@@ -89,8 +88,13 @@ jobs:
           name: exhibit
           path: .exhibit
 
+      # The release runs on Bun, in this job too.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
       # The same Exhibit release as the check job, and the same enforce.
-      - uses: bfalkowski/exhibit@v0.1.0
+      - uses: bfalkowski/exhibit@v0.2.1
         with:
           command: publish
           comment: true
