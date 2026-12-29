@@ -418,6 +418,68 @@ export async function testsBeforeAfter(requirement, context) {
   return { status: 'met', details, flaky_tests: flaky };
 }
 
+// The tests-kept collector (spec 9.16): no test that ran on the base is gone or skipped on the
+// head. A change can make its tests pass by removing the test that fails, or by skipping it, and
+// tests-before-after sees only that every test on the head passes. A change to the tests alone
+// has no changed line for mutation to test either.
+//
+// A test ran on the base when its status there is passed, failed or flaky. It is `removed` when
+// the head's results do not have it, and `skipped` when the head skips it. A test in a file that
+// moved has a new name, because the name starts with the file. So a base test also counts as kept
+// when a test that is new on the head has the same name after the file part. Each new test stands
+// for one base test only.
+//
+// It is `met` when no test is removed or skipped, and `missing` when one is: a person must say
+// whether the test was renamed, or was right to go. It is `unknown` when the base gave no
+// results, so Exhibit cannot tell. When the head gives no results, it has the status and the gap
+// of tests-before-after. details gives `ran_on_base`, `removed` and `skipped`.
+export async function testsKept(requirement, context) {
+  let runs;
+  try {
+    runs = await context.testRuns();
+  } catch (error) {
+    if (!(error instanceof TestRunError)) throw error;
+    const details = { message: error.message, ...(error.baseError ? { base_error: baseErrorDetails(error.baseError) } : {}) };
+    return { status: error.status, details, how_to_fix: error.howToFix, flaky_tests: [] };
+  }
+  if (!runs.base) {
+    const details = { ran_on_base: null, removed: [], skipped: [], ...(runs.baseError ? { base_error: baseErrorDetails(runs.baseError) } : {}) };
+    return { status: 'unknown', details, flaky_tests: [], how_to_fix: `The tests gave no results on the base, so Exhibit cannot tell whether the change removed or skipped a test${runs.baseError ? `: ${runs.baseError.message}` : ''}. Fix the test command on the base branch and run exhibit check again, or ask a person to compare the tests.` };
+  }
+  const ran = [...runs.base].filter(([, status]) => status !== 'skipped').map(([name]) => name).sort();
+  const withoutFile = (tests, name) => (tests.withFile?.has(name) ? name.slice(name.indexOf(' > ') + 3) : name);
+  // The tests that are new on the head, by their name after the file part.
+  const moved = new Map();
+  for (const name of runs.head.keys()) {
+    if (runs.base.has(name) || runs.head.get(name) === 'skipped') continue;
+    const title = withoutFile(runs.head, name);
+    moved.set(title, (moved.get(title) ?? 0) + 1);
+  }
+  const removed = [];
+  const skipped = [];
+  for (const name of ran) {
+    const now = runs.head.get(name);
+    if (now === 'skipped') skipped.push(name);
+    if (now !== undefined) continue;
+    const title = withoutFile(runs.base, name);
+    if ((moved.get(title) ?? 0) > 0) moved.set(title, moved.get(title) - 1);
+    else removed.push(name);
+  }
+  const details = { ran_on_base: ran.length, removed, skipped, ...(runs.baseTimedOut ? { base_timed_out: baseErrorDetails(runs.baseTimedOut) } : {}) };
+  if (removed.length + skipped.length === 0) return { status: 'met', details, flaky_tests: [] };
+  const list = (names) => `${names.slice(0, LISTED).join('; ')}${names.length > LISTED ? `; and ${names.length - LISTED} more` : ''}`;
+  const parts = [];
+  if (removed.length > 0) parts.push(`${removed.length} ${removed.length === 1 ? 'test that ran on the base is' : 'tests that ran on the base are'} not in the head's results: ${list(removed)}.`);
+  if (skipped.length > 0) parts.push(`${skipped.length} ${skipped.length === 1 ? 'test that ran on the base is' : 'tests that ran on the base are'} skipped on the head: ${list(skipped)}.`);
+  return { status: 'missing', details, flaky_tests: [], how_to_fix: `${parts.join(' ')} Put ${removed.length + skipped.length === 1 ? 'it' : 'them'} back. If the change renamed a test, or the test was right to go, a person must confirm it.` };
+}
+
+// More words for the tests-kept line in summary.md.
+export function describeTestsKept(details) {
+  if (typeof details.ran_on_base !== 'number') return '';
+  return ` ${details.ran_on_base} tests ran on the base. ${details.removed.length} of them are not in the head's results, and ${details.skipped.length} are skipped on the head.`;
+}
+
 // A line for summary.md that says the base gave no results, so only the head counts. When the
 // head gave no results too (status `error`), the gap gives the head's error, so this line only
 // says that the base failed as well.
