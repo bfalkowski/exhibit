@@ -56,6 +56,34 @@ test('a skipped requirement gives needs_person, not meets_policy', async () => {
   assert.deepEqual(exhibit.gaps, [{ type: 'probe', name: 'p', status: 'skipped', how_to_fix: 'Run it.' }]);
 });
 
+test('a person path or a size that needs a person gives needs_person with every requirement met', async () => {
+  const policy = { ...policyWith(['tests-before-after']), person_paths: ['.github/workflows/**'], size: { tiers: [{ over: 500, person: true }] } };
+  const run = (files: string[], lines: [string, number][]) => buildExhibit(input(policy, files, { lines: new Map(lines) }), options(ALL_MET) as object);
+
+  const path = await run(['.github/workflows/ci.yml', 'src/app.js'], [['.github/workflows/ci.yml', 2], ['src/app.js', 3]]);
+  assert.equal(path.verdict, 'needs_person');
+  assert.deepEqual(path.requirements.map((item) => item.status), ['met']);
+  assert.deepEqual(path.gaps.map((gap) => [gap.type, gap.status]), [['person-path', 'missing']]);
+  assert.match(path.gaps[0].how_to_fix, /^This change touches a path that evidence\.yml says always needs a person \(person_paths\), whatever the evidence says: \.github\/workflows\/ci\.yml\. /);
+  assert.deepEqual([path.classification.changed_lines, path.classification.size_tiers, path.classification.person_paths], [5, [], ['.github/workflows/ci.yml']]);
+  assert.deepEqual(checkExhibit(path), []);
+
+  const big = await run(['src/app.js'], [['src/app.js', 501]]);
+  assert.equal(big.verdict, 'needs_person');
+  assert.deepEqual(big.gaps.map((gap) => [gap.type, gap.status]), [['size', 'missing']]);
+  assert.match(big.gaps[0].how_to_fix, /^This change has 501 changed lines, and evidence\.yml says a change with more than 500 always needs a person/);
+  assert.match(renderSummary(big), /^- Changed lines: 501\. More than 500, so the policy's rules for that size apply\.$/m);
+  assert.deepEqual(checkExhibit(big), []);
+  // The exhibit does not hold the fields that are only for the verdict code.
+  assert.equal('size_person' in big.classification, false);
+
+  // 500 lines and no person path: nothing stops meets_policy.
+  const fine = await run(['src/app.js'], [['src/app.js', 500]]);
+  assert.equal(fine.verdict, 'meets_policy');
+  assert.deepEqual(fine.gaps, []);
+  assert.match(renderSummary(fine), /^- Changed lines: 500\.$/m);
+});
+
 test('a collector that throws gives verdict error and exit 2, never meets_policy', async () => {
   const collectors = { ...ALL_MET, 'tests-before-after': async () => { throw new Error('disk on fire'); } };
   const exhibit = await buildExhibit(input(policyWith(['tests-before-after'])), options(collectors));

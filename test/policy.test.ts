@@ -55,6 +55,8 @@ test('the example policy in spec 8.1 passes, and readPolicy returns it as writte
   assert.equal(policy.kinds.manual.merge_without_reading, 'allowed');
   assert.deepEqual(policy.default, { risk: 'medium', needs: ['tests-before-after', { mutation: { min: 0.7 } }] });
   assert.deepEqual(policy.equivalent_mutants.map((mark) => mark.replacement), ['queue.length >= 0']);
+  assert.deepEqual(policy.person_paths, ['.github/workflows/**', 'relay/auth/**']);
+  assert.deepEqual(policy.size, { ignore: ['bun.lock'], tiers: [{ over: 200, risk: 'high', needs: ['condition-pairs'] }, { over: 500, person: true }] });
 });
 
 // The evidence.yml block in docs/index.html, with the HTML escapes undone. CLAUDE.md tells
@@ -352,4 +354,24 @@ test('settings.feature_labels takes one or more label names, and refuses an empt
   await refuses(t, 'settings:\n  feature_labels: []\n', /^evidence\.yml settings\.feature_labels /);
   await refuses(t, 'settings:\n  feature_labels: [7]\n', /^evidence\.yml settings\.feature_labels\[0\] /);
   await refuses(t, 'settings:\n  feature_labels: [" "]\n', /^evidence\.yml settings\.feature_labels\[0\] /);
+});
+
+test('person_paths and size are read, and a tier that says nothing, a repeated over or an empty list is refused', async (t) => {
+  const rest = 'default:\n  risk: medium\n  needs: [tests-before-after]\n';
+  const policy = await readPolicy(folderWith(t, `version: 3\nperson_paths: [".github/workflows/**"]\nsize:\n  ignore: ["bun.lock"]\n  tiers:\n    - over: 200\n      risk: high\n      needs:\n        - failing-before:\n        - mutation: { min: 0.8 }\n    - { over: 500, person: true }\n${rest}`));
+  assert.deepEqual(policy.person_paths, ['.github/workflows/**']);
+  // "- failing-before:" with nothing after it is the bare name, as in a kind.
+  assert.deepEqual(policy.size, { ignore: ['bun.lock'], tiers: [{ over: 200, risk: 'high', needs: ['failing-before', { mutation: { min: 0.8 } }] }, { over: 500, person: true }] });
+  // A key with nothing under it means the same as no key.
+  const empty = await readPolicy(folderWith(t, `version: 3\nperson_paths:\nsize:\n${rest}`));
+  assert.equal('person_paths' in empty, false);
+  assert.equal('size' in empty, false);
+
+  await refuses(t, 'person_paths: []\n', /^evidence\.yml person_paths must have at least 1 item\.$/);
+  await refuses(t, 'size:\n  ignore: ["bun.lock"]\n', /^evidence\.yml size /);
+  await refuses(t, 'size:\n  tiers:\n    - { over: 200 }\n', /^evidence\.yml size\.tiers\[0\] must have at least 2 fields\.$/);
+  await refuses(t, 'size:\n  tiers:\n    - { over: 200, person: false }\n', /^evidence\.yml size\.tiers\[0\]\.person /);
+  await refuses(t, 'size:\n  tiers:\n    - { over: -1, person: true }\n', /^evidence\.yml size\.tiers\[0\]\.over must be at least 0\.$/);
+  await refuses(t, 'size:\n  tiers:\n    - { over: 200, needs: [mutation] }\n', /^evidence\.yml size\.tiers\[0\]\.needs\[0\] is a bare mutation/);
+  await refuses(t, 'size:\n  tiers:\n    - { over: 200, person: true }\n    - { over: 200, risk: high }\n', /^evidence\.yml size\.tiers\[1\] has the same over, 200, as size\.tiers\[0\]\. Put the rules for one size in one tier\.$/);
 });

@@ -169,6 +169,15 @@ test("a PR's exhibit wins over its body for the requirements they share", () => 
   assert.deepEqual(failed.missing, ['tests-before-after']);
 });
 
+test('a person path, or a size that needs a person, is needs_person in the backtest too', () => {
+  const rules = parsePolicy('version: 3\nperson_paths: ["src/auth/**"]\nsize:\n  tiers:\n    - { over: 30, person: true }\ndefault:\n  risk: low\n  needs: []\n');
+  const sized = (files, changed) => ({ ...pr(22, { day: '03-01', files, body: TESTS }), files: files.map((path) => ({ path, additions: changed, deletions: 0 })) });
+  assert.deepEqual(judge(sized(['src/auth/token.js'], 1), rules, null).missing, ['person-path']);
+  assert.deepEqual(judge(sized(['src/a.js'], 31), rules, null).missing, ['size']);
+  const fine = judge(sized(['src/a.js'], 30), rules, null);
+  assert.deepEqual([fine.verdict, fine.missing], ['meets_policy', []]);
+});
+
 test('a change to evidence.yml, or a change no rule covers, is needs_person, as in exhibit check', () => {
   assert.deepEqual(judge(pr(20, { day: '03-01', files: ['evidence.yml'], body: TESTS }), POLICY, null).missing, ['policy-change']);
   const noDefault = parsePolicy('version: 3\nkinds:\n  core:\n    match: ["src/**"]\n    risk: high\n    needs: []\n');
