@@ -78,7 +78,7 @@ export function backtest({ lines, labels, policy, exhibits = new Map(), from = n
  * - requirements: each requirement the policy needs, with its `status` and `from`: `exhibit`
  *   when the PR's exhibit has the same requirement, `rerun` when --rerun ran it and it gave met,
  *   missing or failed, `body` when the body has an evidence section, or `none` when there is
- *   neither. Then the status is `unknown`. A rerun that gave error or skipped tells nothing, so
+ *   neither. Then the status is `unknown`. A rerun that gave error, skipped or unknown tells nothing, so
  *   the body or none gives the status then.
  * - verdict: needs_person when a requirement is not met, or when the PR changes the policy file,
  *   or when no rule covers it, as exhibit check gives it (spec 9.8). An unknown requirement

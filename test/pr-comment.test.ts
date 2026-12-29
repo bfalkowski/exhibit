@@ -86,6 +86,18 @@ function setup(t) {
 
 const forPr7 = (exhibit) => ({ ...exhibit, pr: 7 });
 
+test('the comment for inconclusive says that Exhibit cannot tell, and the one for needs_person does not', () => {
+  const gap = { type: 'tests-before-after', status: 'unknown', how_to_fix: 'Fix the test on the base branch.' };
+  const where = `prs/8/${NEEDS_PERSON.head}.json on exhibit-data`;
+  const text = renderComment({ ...NEEDS_PERSON, verdict: 'inconclusive', gaps: [gap] }, { enforce: true, link: null, where });
+  assert.match(text, /^### Exhibit: cannot tell$/m);
+  assert.match(text, /^Verdict: \*\*inconclusive\*\* at head commit/m);
+  assert.match(text, /^1\. tests-before-after: unknown\. Fix the test on the base branch\.$/m);
+  const person = renderComment(NEEDS_PERSON, { enforce: true, link: null, where });
+  assert.match(person, /^### Exhibit: needs a person$/m);
+  assert.doesNotMatch(person, /cannot tell|inconclusive/);
+});
+
 test('the first run with --comment posts one comment that starts with the marker', async (t) => {
   const { write, run } = setup(t);
   const github = fakeGitHub();
