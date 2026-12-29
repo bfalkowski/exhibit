@@ -1,0 +1,69 @@
+{
+  "exhibit_version": "0.3.0",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "868a273d189af44a3a41ca0c556f8ff9a34227b2a80d92f6913cf60558d39e8e"
+  },
+  "repo": "bfalkowski/exhibit",
+  "pr": 480,
+  "base": "d72c76af1d4e66f4f5609112ae0afaecf962d384",
+  "head": "aa0f5bc248df61cbbd4e025b5261e0e126d74dff",
+  "classification": {
+    "kinds": [
+      "tooling"
+    ],
+    "risk": "medium",
+    "fix": false,
+    "fix_signal": null,
+    "feature": false,
+    "feature_signal": null,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 12,
+    "size_tiers": [],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "tooling"
+      ],
+      "status": "met",
+      "details": {
+        "base": {
+          "passed": 1059,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 1059,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "failed_on_head": [],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 244190
+    }
+  ],
+  "verdict": "meets_policy",
+  "gaps": [],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 1,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2026-12-29T20:08:31.814Z"
+}
