@@ -7,7 +7,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildExhibit, renderSummary } from '../src/check.ts';
 import { checkExhibit } from '../src/exhibit-schema.ts';
-import { shuffleBySeed } from '../src/mutant-order.ts';
+import { leftOutOfSample, shuffleBySeed } from '../src/mutant-order.ts';
 import { changedLines, coverageRunStop, describeMutation, failedInFirstRun, filesFound, judge, mutationCollector, readOutcome, runStrykerProcess, strykerPattern, testsThatReach } from '../src/mutation.ts';
 import { stringify as stringifyYaml } from 'yaml';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
@@ -183,6 +183,30 @@ test('a change with a weak test needs a person, with the surviving mutants liste
   assert.equal(strongEvidence.requirements[0].status, 'met');
   assert.equal(strongEvidence.requirements[0].details.survived, 0);
   assert.equal(strongEvidence.requirements[0].details.n, weakEvidence.requirements[0].details.n);
+});
+
+test('exhibit check with mutation_per_line and mutation_limit tests a sample, and says how many mutants it left out', async (t) => {
+  const heads = { both: { 'src/a.js': eightLines('a'), 'src/b.js': eightLines('b'), 'test/both.test.js': KILLS_ALL_TEST } };
+  const sampled = buildRepo(t, { policyText: policy({ extra: '  mutation_per_line: 1\n  mutation_limit: 5\n' }), heads });
+  const run = exhibitCheck(sampled, 'both');
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  const evidence = JSON.parse(read(sampled.repo, 'evidence.json'));
+  assert.deepEqual(checkExhibit(evidence), []);
+  const { details } = evidence.requirements[0];
+  assert.deepEqual([evidence.requirements[0].status, details.n, details.killed, details.complete], ['met', 5, 5, true]);
+  assert.deepEqual([details.sample.per_line, details.sample.limit], [1, 5]);
+  assert.ok(details.sample.not_tested > 11, JSON.stringify(details.sample));
+  assert.equal('unmatched_marks' in details, false);
+  assert.match(read(sampled.repo, 'summary.md'), new RegExp(`Exhibit tested a sample of the JavaScript and TypeScript mutants, at most 1 for each changed line and at most 5 in all, so ${details.sample.not_tested} mutants were not tested\\.`));
+
+  // The same change with no sample settings: every mutant is tested, and there is no sample field.
+  const whole = buildRepo(t, { heads });
+  const all = exhibitCheck(whole, 'both');
+  assert.equal(all.status, 0, all.stderr + all.stdout);
+  const full = JSON.parse(read(whole.repo, 'evidence.json')).requirements[0].details;
+  assert.equal(full.n, 5 + details.sample.not_tested);
+  assert.equal('sample' in full, false);
+  assert.doesNotMatch(read(whole.repo, 'summary.md'), /tested a sample/);
 });
 
 test('mutants marked as equivalent in the base policy drop out of a later run, also when their lines move', async (t) => {
@@ -400,6 +424,71 @@ test('shuffleBySeed keeps every item, and the seed fixes the order', () => {
   for (const count of first) assert.ok(count > 900 && count < 1100, first.join(' '));
 });
 
+test('leftOutOfSample keeps the first mutants of each line, up to the limit, and leaves the rest out', () => {
+  // Three mutants on line 1, two on line 2, one on line 3, in the order of the tests.
+  const list = ['1a', '2a', '1b', '3a', '2b', '1c'];
+  const lineOf = (item) => item[0];
+  // No limit leaves nothing out.
+  assert.deepEqual(leftOutOfSample(list, lineOf), []);
+  // One for each line: the first of each line stays.
+  assert.deepEqual(leftOutOfSample(list, lineOf, { perLine: 1 }), ['1b', '2b', '1c']);
+  assert.deepEqual(leftOutOfSample(list, lineOf, { perLine: 2 }), ['1c']);
+  // Four in all: the first four stay, whatever their lines.
+  assert.deepEqual(leftOutOfSample(list, lineOf, { limit: 4 }), ['2b', '1c']);
+  // Both: one for each line, and then only two lines get a mutant.
+  assert.deepEqual(leftOutOfSample(list, lineOf, { perLine: 1, limit: 2 }), ['1b', '3a', '2b', '1c']);
+  // A limit that the list does not reach leaves nothing out.
+  assert.deepEqual(leftOutOfSample(list, lineOf, { perLine: 3, limit: 6 }), []);
+});
+
+// A test file that kills every mutant of eightLines('a') and eightLines('b').
+const KILLS_ALL_TEST = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as a from '../src/a.js';
+import * as b from '../src/b.js';
+test('both files', () => {
+  for (let i = 0; i < 8; i += 1) {
+    assert.equal(a['a' + i](3), 3 * (i + 2));
+    assert.equal(b['b' + i](3), 3 * (i + 2));
+  }
+});
+`;
+
+test('with a sample, Stryker tests at most one mutant for each line and at most the limit, the same ones for the same seed', async (t) => {
+  const fixture = buildRepo(t, { heads: { both: { 'src/a.js': eightLines('a'), 'src/b.js': eightLines('b'), 'test/both.test.js': KILLS_ALL_TEST } } });
+  execFileSync('git', ['checkout', '-q', 'both'], { cwd: fixture.repo, env: gitEnv(fixture.home) });
+  const run = async (seed, sample = undefined) => {
+    const runs = mkdtempSync(join(fixture.home, 'runs-'));
+    const outcome = await runStrykerProcess({ root: fixture.repo, mutate: ['src/a.js:1-8', 'src/b.js:1-8'], testFiles: ['test/both.test.js'], budgetSeconds: 120, seed, logFile: join(runs, 'output.log'), env: gitEnv(fixture.home), sample, dryRunTimeoutMinutes: undefined });
+    assert.equal(outcome.complete, true, JSON.stringify(outcome));
+    const place = (mutant) => `${relative(realpathSync(fixture.repo), mutant.fileName)}:${mutant.location.start.line}`;
+    const tested = outcome.mutants.filter((mutant) => mutant.status !== 'NotSampled');
+    return { all: outcome.mutants.length, tested: tested.map(place).sort(), statuses: [...new Set(tested.map((mutant) => mutant.status))], notSampled: outcome.mutants.length - tested.length };
+  };
+  const seed = 'f'.repeat(40);
+  // With no sample, Stryker tests every mutant: more than one for each of the 16 lines.
+  const whole = await run(seed);
+  assert.equal(whole.notSampled, 0);
+  assert.ok(whole.all > 16, String(whole.all));
+  assert.equal(new Set(whole.tested).size, 16);
+
+  // One for each line: 16 mutants, each on a line of its own, and the rest are not tested.
+  const perLine = await run(seed, { perLine: 1, limit: null });
+  assert.equal(perLine.tested.length, 16);
+  assert.equal(new Set(perLine.tested).size, 16);
+  assert.equal(perLine.notSampled, whole.all - 16);
+  assert.deepEqual(perLine.statuses, ['Killed']);
+
+  // One for each line and 5 in all: 5 lines get a mutant, from both files' lines by the seed.
+  const five = await run(seed, { perLine: 1, limit: 5 });
+  assert.equal(five.tested.length, 5);
+  assert.equal(new Set(five.tested).size, 5);
+  assert.equal(five.notSampled, whole.all - 5);
+  // The same seed picks the same lines, and another seed picks other lines.
+  assert.deepEqual((await run(seed, { perLine: 1, limit: 5 })).tested, five.tested);
+  assert.notDeepEqual((await run('a'.repeat(40), { perLine: 1, limit: 5 })).tested, five.tested);
+});
+
 // Mutants as the reporter gives them, for runs that do not start Stryker.
 const mutants = (status, count) => Array.from({ length: count }, (_, i) => ({ file: 'src/a.js', line: i + 1, column: 1, mutator: 'BooleanLiteral', original: 'true', replacement: 'false', status }));
 const ran = (list, complete) => ({ mutants: list, complete, budgetSeconds: 60, mutated: [], testFiles: [], testSelection: 'reach', output: '.exhibit/mutation/output.log' });
@@ -418,6 +507,27 @@ test('after a partial run the lower bound of the interval decides, and after a c
   assert.equal(judge(ran([...mutants('Killed', 2), ...mutants('Survived', 8)], false), 0.7).status, 'failed');
   // A complete run that misses min fails.
   assert.equal(judge(ran([...mutants('Killed', 6), ...mutants('Survived', 4)], true), 0.7).status, 'failed');
+});
+
+test('a sample is named in the details and in the gap, and a run of every mutant has no such field', () => {
+  const sample = { per_line: 1, limit: 30, not_tested: 12 };
+  const marks = [{ file: 'src/z.js', line_text: 'x', mutator: 'BooleanLiteral', original: 'true', replacement: 'false', reason: 'r' }];
+  const sampled = judge({ ...ran([...mutants('Killed', 6), ...mutants('Survived', 4)], true), sample, lineTexts: new Map() }, 0.7, marks);
+  assert.equal(sampled.status, 'failed');
+  assert.deepEqual(sampled.details.sample, sample);
+  assert.match(sampled.how_to_fix, /Exhibit tested a sample of the JavaScript and TypeScript mutants, at most 1 for each changed line and at most 30 in all, so 12 mutants were not tested\./);
+  // A mark can match a mutant that was not tested, so the run cannot say that it matched none.
+  assert.equal('unmatched_marks' in sampled.details, false);
+  // The rate of the sample decides, as after a complete run.
+  assert.equal(judge({ ...ran(mutants('Killed', 5), true), sample }, 0.7).status, 'met');
+
+  const whole = judge({ ...ran([...mutants('Killed', 6), ...mutants('Survived', 4)], true), lineTexts: new Map() }, 0.7, marks);
+  assert.equal('sample' in whole.details, false);
+  assert.doesNotMatch(whole.how_to_fix, /sample of the JavaScript/);
+  assert.equal('unmatched_marks' in whole.details, true);
+  // A sample that left nothing out says nothing in the gap.
+  const all = judge({ ...ran([...mutants('Killed', 6), ...mutants('Survived', 4)], true), sample: { per_line: 1, limit: null, not_tested: 0 } }, 0.7);
+  assert.doesNotMatch(all.how_to_fix, /sample of the JavaScript/);
 });
 
 test('timeouts count as killed, mutants with no coverage as survived and listed apart, and mutants that do not compile do not count', () => {

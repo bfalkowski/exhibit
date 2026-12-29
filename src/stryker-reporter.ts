@@ -1,6 +1,7 @@
 import { appendFileSync } from 'node:fs';
+import { PlanKind } from '@stryker-mutator/api/core';
 import { declareClassPlugin, PluginKind } from '@stryker-mutator/api/plugin';
-import { shuffleBySeed } from './mutant-order.ts';
+import { leftOutOfSample, NOT_SAMPLED, shuffleBySeed } from './mutant-order.ts';
 
 // A Stryker reporter plugin that Exhibit loads into each Stryker run (src/mutation.ts, spec 9.5).
 // Stryker loads this file, so Exhibit itself never imports it.
@@ -13,6 +14,12 @@ import { shuffleBySeed } from './mutant-order.ts';
 //
 // It also puts the mutants in a random order before Stryker tests them, with the seed that
 // EXHIBIT_MUTANT_SEED gives, so that the sample of a partial run is a random sample.
+//
+// With EXHIBIT_MUTANTS_PER_LINE or EXHIBIT_MUTANT_LIMIT, it then takes a sample: at most that many
+// mutants for each line, and at most that many in all, in the random order (leftOutOfSample).
+// Stryker does not test the others, and this reporter writes them with the status NotSampled.
+const SAMPLE_REASON = 'Exhibit left this mutant out of its sample.';
+
 class ExhibitReporter {
   static inject = [];
 
@@ -24,6 +31,19 @@ class ExhibitReporter {
   onMutationTestingPlanReady({ mutantPlans }) {
     const seed = process.env.EXHIBIT_MUTANT_SEED;
     if (seed) shuffleBySeed(mutantPlans, seed);
+    const perLine = wholeNumber(process.env.EXHIBIT_MUTANTS_PER_LINE);
+    const limit = wholeNumber(process.env.EXHIBIT_MUTANT_LIMIT);
+    if (perLine === null && limit === null) return;
+    // Only the mutants that Stryker would test are in the sample. One that has a result already,
+    // such as a mutant that Stryker ignores, keeps it.
+    const toRun = mutantPlans.filter((plan) => plan.plan === PlanKind.Run);
+    const lineOf = (plan) => `${plan.mutant.fileName}:${plan.mutant.location.start.line}`;
+    for (const plan of leftOutOfSample(toRun, lineOf, { perLine, limit })) {
+      // Stryker reports a plan with an early result as it is, and does not test its mutant.
+      plan.plan = PlanKind.EarlyResult;
+      plan.mutant = { ...plan.mutant, status: 'Ignored', statusReason: SAMPLE_REASON };
+      delete plan.runOptions;
+    }
   }
 
   onMutantTested(result) {
@@ -32,13 +52,19 @@ class ExhibitReporter {
       location: result.location,
       mutatorName: result.mutatorName,
       replacement: result.replacement,
-      status: result.status
+      status: result.status === 'Ignored' && result.statusReason === SAMPLE_REASON ? NOT_SAMPLED : result.status
     });
   }
 
   onMutationTestReportReady() {
     write({ done: true });
   }
+}
+
+// A whole number of 1 or more from an env value, or null.
+function wholeNumber(text) {
+  const value = Number(text);
+  return Number.isInteger(value) && value >= 1 ? value : null;
 }
 
 function write(line) {
