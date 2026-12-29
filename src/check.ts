@@ -4,7 +4,7 @@ import { conditionPairs, describeConditionPairs } from './condition-pairs.ts';
 import { describeTests, failingBefore } from './failing-before.ts';
 import { describeMutation, mutation } from './mutation.ts';
 import { describeSkip, skipApplies } from './skip.ts';
-import { describeBaseError, runTestsOnBaseAndHead, runTestsOnBaseWithPrTests, testsBeforeAfter } from './test-runs.ts';
+import { describeBaseError, describeTestsKept, runTestsOnBaseAndHead, runTestsOnBaseWithPrTests, testsBeforeAfter, testsKept } from './test-runs.ts';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const STATUSES = ['met', 'missing', 'failed', 'skipped', 'unknown', 'error'];
@@ -28,6 +28,7 @@ export function exitCode(exhibit, { shadow = false } = {}) {
 // collector shares the head worktree of the check command, so the command adds it (src/probe.ts).
 export const COLLECTORS = Object.freeze({
   'tests-before-after': testsBeforeAfter,
+  'tests-kept': testsKept,
   'failing-before': failingBefore,
   mutation,
   'condition-pairs': conditionPairs
@@ -303,6 +304,7 @@ export function renderSummary(exhibit, { shadow = false, notes = [] } = {}) {
 function otherDetails(item) {
   if (item.type === 'mutation') return describeMutation(item.details);
   if (item.type === 'tests-before-after') return describeBaseError(item.details, item.status);
+  if (item.type === 'tests-kept') return describeTestsKept(item.details);
   if (item.type === 'condition-pairs') return describeConditionPairs(item.details);
   if (item.type !== 'failing-before') return '';
   if (item.status === 'skipped' && typeof item.details.reason === 'string') return ` ${item.details.reason}`;

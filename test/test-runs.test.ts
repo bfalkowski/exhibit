@@ -137,6 +137,41 @@ test('a test that fails on the head gives failed, and the gap names it', async (
   assertNoWorktreeLeft(fixture);
 });
 
+test('tests-kept: a change that deletes a test needs a person, and one that moves the test file does not', async (t) => {
+  const fixture = buildRepo(t);
+  fixture.setBasePolicy(policy().replace('    - tests-before-after\n', '    - tests-before-after\n    - tests-kept\n'));
+  const git = fixture.git;
+  // The change breaks add for zero, and deletes the test that would fail.
+  git('checkout', '-q', '-b', 'deletes-test', 'start');
+  writeFileSync(join(fixture.repo, 'src/math.js'), 'export const add = (a, b) => (a === 0 ? 1 : a + b);\n');
+  writeFileSync(join(fixture.repo, 'test/math.test.js'), MATH_TEST.replace("test('add keeps zero', () => assert.equal(add(0, 0), 0));\n", ''));
+  git('commit', '-q', '-am', 'deletes-test');
+  // The change moves the test file, with both tests in it.
+  git('checkout', '-q', '-b', 'moves-file', 'start');
+  mkdirSync(join(fixture.repo, 'test/unit'));
+  git('mv', 'test/math.test.js', 'test/unit/math.test.js');
+  writeFileSync(join(fixture.repo, 'test/unit/math.test.js'), MATH_TEST.replace('../src/math.js', '../../src/math.js'));
+  git('commit', '-q', '-am', 'moves-file');
+  git('checkout', '-q', 'main');
+  const keptOf = (evidence) => evidence.requirements.find((item) => item.type === 'tests-kept');
+
+  const deleted = await runCheck(fixture.repo, 'deletes-test');
+  // Every test on the head passes, so tests-before-after is met. Only tests-kept sees the cut.
+  assert.equal(deleted.requirement.status, 'met');
+  assert.equal(keptOf(deleted.evidence).status, 'missing');
+  assert.equal(keptOf(deleted.evidence).details.ran_on_base, 2);
+  assert.equal(keptOf(deleted.evidence).details.removed.length, 1);
+  assert.match(keptOf(deleted.evidence).details.removed[0], NAME('test/math.test.js', 'add keeps zero'));
+  assert.deepEqual([deleted.evidence.verdict, deleted.code, deleted.evidence.gaps.map((gap) => gap.type)], ['needs_person', 1, ['tests-kept']]);
+  assert.match(deleted.summary, /tests-kept \(from default\): missing\. Tests that ran on the base: 2\. Not in the head's results: 1\. Skipped on the head: 0\./);
+
+  const moved = await runCheck(fixture.repo, 'moves-file');
+  assert.equal(keptOf(moved.evidence).status, 'met');
+  assert.deepEqual(keptOf(moved.evidence).details, { ran_on_base: 2, removed: [], skipped: [] });
+  assert.deepEqual([moved.evidence.verdict, moved.code], ['meets_policy', 0]);
+  assertNoWorktreeLeft(fixture);
+});
+
 // A base whose test "is red on the base" fails already, and two changes on top of it.
 const RED_TEST = `import { test } from 'node:test';
 test('is red on the base', () => { throw new Error('red'); });

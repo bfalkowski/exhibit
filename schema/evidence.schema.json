@@ -211,13 +211,14 @@
           "needs": {
             "type": "array",
             "items": {
-              "description": "One evidence item. A bare name is tests-before-after, failing-before or condition-pairs. An item with fields is a mapping with one key, the item type.",
+              "description": "One evidence item. A bare name is tests-before-after, tests-kept, failing-before or condition-pairs. An item with fields is a mapping with one key, the item type.",
               "if": {
                 "type": "string"
               },
               "then": {
                 "enum": [
                   "tests-before-after",
+                  "tests-kept",
                   "failing-before",
                   "condition-pairs"
                 ]
@@ -235,6 +236,14 @@
                     ],
                     "additionalProperties": false,
                     "description": "The tests ran on the base and on the head, and pass on the head (spec 9.3)."
+                  },
+                  "tests-kept": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "additionalProperties": false,
+                    "description": "No test that ran on the base is gone or skipped on the head (spec 9.16)."
                   },
                   "failing-before": {
                     "type": [
@@ -368,13 +377,14 @@
         "needs": {
           "type": "array",
           "items": {
-            "description": "One evidence item. A bare name is tests-before-after, failing-before or condition-pairs. An item with fields is a mapping with one key, the item type.",
+            "description": "One evidence item. A bare name is tests-before-after, tests-kept, failing-before or condition-pairs. An item with fields is a mapping with one key, the item type.",
             "if": {
               "type": "string"
             },
             "then": {
               "enum": [
                 "tests-before-after",
+                "tests-kept",
                 "failing-before",
                 "condition-pairs"
               ]
@@ -392,6 +402,14 @@
                   ],
                   "additionalProperties": false,
                   "description": "The tests ran on the base and on the head, and pass on the head (spec 9.3)."
+                },
+                "tests-kept": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": false,
+                  "description": "No test that ran on the base is gone or skipped on the head (spec 9.16)."
                 },
                 "failing-before": {
                   "type": [
@@ -564,13 +582,14 @@
               "needs": {
                 "type": "array",
                 "items": {
-                  "description": "One evidence item. A bare name is tests-before-after, failing-before or condition-pairs. An item with fields is a mapping with one key, the item type.",
+                  "description": "One evidence item. A bare name is tests-before-after, tests-kept, failing-before or condition-pairs. An item with fields is a mapping with one key, the item type.",
                   "if": {
                     "type": "string"
                   },
                   "then": {
                     "enum": [
                       "tests-before-after",
+                      "tests-kept",
                       "failing-before",
                       "condition-pairs"
                     ]
@@ -588,6 +607,14 @@
                         ],
                         "additionalProperties": false,
                         "description": "The tests ran on the base and on the head, and pass on the head (spec 9.3)."
+                      },
+                      "tests-kept": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "description": "No test that ran on the base is gone or skipped on the head (spec 9.16)."
                       },
                       "failing-before": {
                         "type": [
