@@ -111,6 +111,14 @@ async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow }) {
   // The new files, for the feature rule (spec 9.1). Here git looks for renames, so a file that
   // only moves is not a new file.
   const added = (await git(cwd, ['diff', '--name-only', '--find-renames', '--diff-filter=A', '-z', `${base}...${head}`])).split('\0').filter((path) => path !== '');
+  // The changed lines of each file, added plus removed, for the rules by size (spec 9.1). git
+  // gives "-" for a binary file, which counts as 0.
+  const lines = new Map();
+  const numstat = (await git(cwd, ['diff', '--numstat', '--no-renames', '-z', `${base}...${head}`])).split('\0').filter((record) => record !== '');
+  for (const record of numstat) {
+    const [addedLines, removedLines, ...path] = record.split('\t');
+    lines.set(path.join('\t'), (Number(addedLines) || 0) + (Number(removedLines) || 0));
+  }
   // Only with --pr: without it, the title is unknown, and the branch alone is no PR (spec 9.1).
   const notes = [];
   let fixed;
@@ -134,7 +142,7 @@ async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow }) {
   try {
     const timeoutSeconds = policy.settings.probe_timeout_seconds ?? DEFAULT_PROBE_TIMEOUT_SECONDS;
     const all = collectors ?? { ...COLLECTORS, probe: probeCollector({ cwd, headWorktree, timeoutSeconds }) };
-    exhibit = await buildExhibit({ cwd, env, policy, policyFile, files, added, pr: refs.pr, fixed, signalsFrom: refs.signalsFrom, repo: options.repo, prNumber: options.pr, base, head, skip, unanswered }, { collectors: all });
+    exhibit = await buildExhibit({ cwd, env, policy, policyFile, files, added, lines, pr: refs.pr, fixed, signalsFrom: refs.signalsFrom, repo: options.repo, prNumber: options.pr, base, head, skip, unanswered }, { collectors: all });
   } finally {
     stopOnSignal.off();
     await headWorktree.remove();

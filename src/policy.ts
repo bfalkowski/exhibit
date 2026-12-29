@@ -60,6 +60,7 @@ export function parsePolicy(text, path = DEFAULT_POLICY) {
   checkJira(policy.settings ?? {}, path);
   checkProjectFolders(policy.settings ?? {}, path);
   checkMarks(policy.equivalent_mutants ?? [], path);
+  checkTiers(policy.size?.tiers ?? [], path);
   return withDefaults(policy);
 }
 
@@ -74,7 +75,10 @@ function withDefaults(policy) {
   };
   if (result.version === null) delete result.version;
   if (result.default === null) delete result.default;
-  for (const rules of [...Object.values(result.kinds), result.default ?? { needs: [] }]) {
+  if (result.person_paths === null) delete result.person_paths;
+  if (result.size === null) delete result.size;
+  else if (result.size?.ignore === null) delete result.size.ignore;
+  for (const rules of [...Object.values(result.kinds), result.default ?? { needs: [] }, ...(result.size?.tiers ?? []).filter((tier) => tier.needs)]) {
     rules.needs = rules.needs.map(bareWhenEmpty);
   }
   return result;
@@ -148,6 +152,16 @@ function checkSignals(signals, file) {
   if (signals.every((signal) => signal.startsWith(`${NOT_PR_TYPE}:`))) {
     throw new ToolError(`${where} has only ${NOT_PR_TYPE}: signals, so no PR can be a fix. Add a signal that marks a fix, such as label:bug. A list replaces the defaults [${DEFAULT_FIX_SIGNALS.join(', ')}].`);
   }
+}
+
+// Two size tiers with the same `over` would both hold for the same changes, so one tier can say
+// it all. Refuse the second, and name both places.
+function checkTiers(tiers, file) {
+  const seen = new Map();
+  tiers.forEach((tier, i) => {
+    if (seen.has(tier.over)) throw new ToolError(`${file} size.tiers[${i}] has the same over, ${tier.over}, as size.tiers[${seen.get(tier.over)}]. Put the rules for one size in one tier.`);
+    seen.set(tier.over, i);
+  });
 }
 
 // Two marks of equivalent mutants with the same key (spec 9.5) would be silent: only one reason

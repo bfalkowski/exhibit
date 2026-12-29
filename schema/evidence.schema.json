@@ -501,6 +501,199 @@
         }
       }
     },
+    "person_paths": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Globs on the changed file paths. A change that touches a path that one of them matches always needs a person, whatever the evidence says (spec 9.1). null or absent means no such path."
+    },
+    "size": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Rules for a change by its size: its changed lines, added plus removed (spec 9.1). null or absent means no rule by size.",
+      "required": [
+        "tiers"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ignore": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs on file paths whose lines do not count in the size, such as a lock file."
+        },
+        "tiers": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Each tier holds for a change with more changed lines than its `over`. Every tier that holds applies.",
+          "items": {
+            "type": "object",
+            "required": [
+              "over"
+            ],
+            "additionalProperties": false,
+            "minProperties": 2,
+            "properties": {
+              "over": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "The tier holds for a change with more changed lines than this."
+              },
+              "risk": {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "description": "The change has at least this risk."
+              },
+              "needs": {
+                "type": "array",
+                "items": {
+                  "description": "One evidence item. A bare name is tests-before-after, failing-before or condition-pairs. An item with fields is a mapping with one key, the item type.",
+                  "if": {
+                    "type": "string"
+                  },
+                  "then": {
+                    "enum": [
+                      "tests-before-after",
+                      "failing-before",
+                      "condition-pairs"
+                    ]
+                  },
+                  "else": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 1,
+                    "additionalProperties": false,
+                    "properties": {
+                      "tests-before-after": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "description": "The tests ran on the base and on the head, and pass on the head (spec 9.3)."
+                      },
+                      "failing-before": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "description": "A test the PR added or changed fails on the base and passes on the head (spec 9.4).",
+                        "properties": {
+                          "when": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                              "enum": [
+                                "fix",
+                                "feature"
+                              ]
+                            },
+                            "description": "Limits the item to PRs classified as fix or feature."
+                          }
+                        }
+                      },
+                      "mutation": {
+                        "type": "object",
+                        "required": [
+                          "min"
+                        ],
+                        "additionalProperties": false,
+                        "description": "The catch rate on the changed lines is at least min (spec 9.5).",
+                        "properties": {
+                          "min": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          }
+                        }
+                      },
+                      "condition-pairs": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "additionalProperties": false,
+                        "description": "No condition on the changed lines goes only one way under one outcome of an earlier condition in the same statement (spec 9.14).",
+                        "properties": {
+                          "when": {
+                            "type": "array",
+                            "minItems": 1,
+                            "items": {
+                              "enum": [
+                                "fix",
+                                "feature"
+                              ]
+                            },
+                            "description": "Limits the item to PRs classified as fix or feature."
+                          }
+                        }
+                      },
+                      "probe": {
+                        "type": "object",
+                        "required": [
+                          "name",
+                          "run"
+                        ],
+                        "additionalProperties": false,
+                        "description": "A named command exits 0 on the head and writes its artifacts (spec 9.6).",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "run": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "artifacts": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "author": {
+                            "enum": [
+                              "hidden"
+                            ],
+                            "description": "hidden: the builder cannot see the check (spec 9.7)."
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "description": "More evidence items for the change, as in a kind."
+              },
+              "person": {
+                "enum": [
+                  true
+                ],
+                "description": "true: the change always needs a person."
+              }
+            }
+          }
+        }
+      }
+    },
     "equivalent_mutants": {
       "type": [
         "array",
