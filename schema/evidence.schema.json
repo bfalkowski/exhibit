@@ -114,6 +114,16 @@
           "minimum": 1,
           "description": "The time budget for one mutation run, in seconds (spec 9.5). Absent means 600."
         },
+        "mutation_per_line": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most mutants that Stryker tests for one changed line (spec 9.5). Absent means every mutant of the line."
+        },
+        "mutation_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most mutants that Stryker tests for one change (spec 9.5). Absent means no limit."
+        },
         "mutation_setup": {
           "type": "string",
           "minLength": 1,

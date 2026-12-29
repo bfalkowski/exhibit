@@ -384,3 +384,12 @@ test('tests-kept is a bare evidence item in a kind, in default and in a size tie
   await refuses(t, 'default:\n  risk: medium\n  needs:\n    - tests-kept: { min: 1 }\n', /^evidence\.yml default\.needs\[0\]\.tests-kept /);
   await refuses(t, 'default:\n  risk: medium\n  needs: [tests-keep]\n', /^evidence\.yml default\.needs\[0\] has the unknown item type "tests-keep"\. The types are tests-before-after, tests-kept, failing-before, mutation, condition-pairs and probe\.$/);
 });
+
+test('settings.mutation_per_line and mutation_limit take a whole number of 1 or more', async (t) => {
+  const policy = await readPolicy(folderWith(t, 'version: 3\nsettings:\n  mutation_per_line: 1\n  mutation_limit: 30\n'));
+  assert.deepEqual([policy.settings.mutation_per_line, policy.settings.mutation_limit], [1, 30]);
+  await refuses(t, 'settings:\n  mutation_per_line: 0\n', /^evidence\.yml settings\.mutation_per_line must be at least 1\.$/);
+  await refuses(t, 'settings:\n  mutation_limit: 0\n', /^evidence\.yml settings\.mutation_limit must be at least 1\.$/);
+  await refuses(t, 'settings:\n  mutation_limit: 2.5\n', /^evidence\.yml settings\.mutation_limit must be integer, not number\.$/);
+  await refuses(t, 'settings:\n  mutation_per_line: one\n', /^evidence\.yml settings\.mutation_per_line /);
+});

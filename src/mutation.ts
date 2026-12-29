@@ -11,6 +11,7 @@ import { lostErrorPaths } from './error-paths.ts';
 import { isTestPath } from './failing-before.ts';
 import { clopperPearson } from './interval.ts';
 import { mutantKey } from './mutant-key.ts';
+import { NOT_SAMPLED } from './mutant-order.ts';
 import { DEFAULT_MUTATION_PYTHON, MUTMUT_VERSION, PYTHON_FILE, pythonProjects, runMutmutProcess } from './mutmut.ts';
 import { DEFAULT_PROBE_TIMEOUT_SECONDS, runInGroup } from './probe.ts';
 import { ToolError } from './tool-error.ts';
@@ -238,7 +239,8 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
   const reaching = await testsThatReach(root, allTests, files.map((file) => file.path));
   const testFiles = reaching.length > 0 ? reaching : allTests;
   const mutate = files.flatMap(({ path, lines }) => lines.map(([from, to]) => `${strykerPattern(path)}:${from}-${to}`));
-  const run = (log) => runStryker({ root, mutate, testFiles, budgetSeconds, seed, logFile: join(outDir, log), env });
+  const sample = sampleOf(settings);
+  const run = (log) => runStryker({ root, mutate, testFiles, budgetSeconds, seed, logFile: join(outDir, log), env, ...(sample ? { sample } : {}) });
   const firstOutput = `${MUTATION_DIR}/output.log`;
   let outcome = await run('output.log');
   let output = firstOutput;
@@ -284,14 +286,26 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
     return fixed('error', details,
       `Stryker ${why} before it had tested every mutant, so Exhibit has no catch rate. A failing test on the head stops it, and so does a broken setup. Read ${output}, fix the cause, and run exhibit check again.`);
   }
+  // The mutants that the sample left out were not tested, so they are no result. Only their
+  // number is kept.
+  const tested = outcome.mutants.filter((mutant) => mutant.status !== NOT_SAMPLED);
   return {
-    mutants: await describeMutants(root, outcome.mutants),
+    mutants: await describeMutants(root, tested),
+    ...(sample ? { sample: { per_line: sample.perLine, limit: sample.limit, not_tested: outcome.mutants.length - tested.length } } : {}),
     complete: outcome.complete,
     testFiles,
     testSelection: reaching.length > 0 ? 'reach' : 'all',
     output,
     ...firstRunDetails
   };
+}
+
+// The sample that the policy asks for (spec 9.5): { perLine, limit }, each a number or null, or
+// null when the policy sets neither settings.mutation_per_line nor settings.mutation_limit.
+function sampleOf(settings) {
+  const perLine = settings.mutation_per_line ?? null;
+  const limit = settings.mutation_limit ?? null;
+  return perLine === null && limit === null ? null : { perLine, limit };
 }
 
 // The mutmut part of a run, on the Python `files`. Gives back `{ fixed }`, or
@@ -450,6 +464,7 @@ export function judge(runResult, min, marks = []) {
     test_files: runResult.testFiles,
     test_selection: runResult.testSelection,
     output: runResult.output,
+    ...(runResult.sample ? { sample: runResult.sample } : {}),
     ...(runResult.mutmut ? { mutmut: runResult.mutmut } : {}),
     ...firstDetails(runResult),
     survivors: listed(mutants, 'Survived'),
@@ -457,10 +472,13 @@ export function judge(runResult, min, marks = []) {
     timeout_mutants: listed(mutants, 'Timeout'),
     test_runner_crash_mutants: listed(mutants, 'TestRunnerCrash'),
     equivalent_mutants: equivalent,
-    ...(complete ? { unmatched_marks: unmatchedMarks(runResult, marks) } : {})
+    // A mark can match a mutant that a sample left out, so only a run of every mutant can say
+    // that a mark matched none.
+    ...(complete && !(runResult.sample?.not_tested > 0) ? { unmatched_marks: unmatchedMarks(runResult, marks) } : {})
   };
   const { n, killed, timeout } = tally;
-  const partial = complete ? '' : ` The budget of ${budgetSeconds} seconds ran out after ${n} mutants, so they are a sample.`;
+  const sampled = runResult.sample?.not_tested > 0 ? ` ${describeSample(runResult.sample)}` : '';
+  const partial = `${complete ? '' : ` The budget of ${budgetSeconds} seconds ran out after ${n} mutants, so they are a sample.`}${sampled}`;
   if (n === 0) {
     const none = equivalent.length > 0 ? 'No mutant on the changed lines counts: each one that survived is marked as equivalent in the policy.' : 'The mutation tools made no mutant on the changed lines.';
     if (complete) return { status: 'met', details: { ...details, reason: none } };
@@ -481,6 +499,12 @@ export function judge(runResult, min, marks = []) {
     return { status: 'failed', details, how_to_fix: `${shown} The policy's min is ${min}. ${survivorsHelp}` };
   }
   return { status: 'missing', details, how_to_fix: `${shown} The policy's min is ${min}, and the interval holds it, so the sample is too small to tell. Raise settings.mutation_budget_seconds so that more mutants get tested, or make the tests that reach the changed files faster. ${survivorsHelp}` };
+}
+
+// A sentence that says which mutants a sample holds, and how many it left out.
+function describeSample({ per_line: perLine, limit, not_tested: notTested }) {
+  const rules = [perLine === null ? null : `at most ${perLine} for each changed line`, limit === null ? null : `at most ${limit} in all`].filter(Boolean).join(' and ');
+  return `Exhibit tested a sample of the JavaScript and TypeScript mutants, ${rules}, so ${notTested} ${notTested === 1 ? 'mutant was' : 'mutants were'} not tested.`;
 }
 
 // The counts of a set of mutants, with the catch rate and its 95% interval, rounded to 4 places.
@@ -708,6 +732,10 @@ async function isFile(path) {
 // Exhibit's reporter puts the mutants in a random order that `seed` fixes, after Stryker's
 // coverage run, so one coverage run serves the whole order.
 //
+// With `sample`, { perLine, limit }, the reporter then takes a sample of the mutants (spec 9.5):
+// at most `perLine` for each line and at most `limit` in all, the first ones in the random order.
+// Stryker does not test the others. They come back with the status NotSampled.
+//
 // It stops Stryker, with every process it started, when `budgetSeconds` runs out. Exhibit's
 // reporter writes each mutant to a file as soon as it is done, so a stopped run still gives the
 // mutants it finished. Gives back
@@ -720,7 +748,7 @@ async function isFile(path) {
 // caller sets it. A test that needs the test processes to start in Stryker's order sets it to 1.
 // `dryRunTimeoutMinutes` is how long Stryker lets its coverage run take. Exhibit leaves Stryker's
 // default of 5 minutes. A test that needs that run to time out sets a few seconds.
-export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds, seed, logFile, env, concurrency = '50%', dryRunTimeoutMinutes }) {
+export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds, seed, logFile, env, concurrency = '50%', dryRunTimeoutMinutes, sample = null }) {
   const dir = await mkdtemp(join(tmpdir(), 'exhibit-stryker-'));
   try {
     const resultsFile = join(dir, 'mutants.jsonl');
@@ -756,7 +784,14 @@ export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds
     const outcome = await runInGroup(process.execPath, {
       args: [...BUN_FLAGS, '--preload', BUN_SHIM, STRYKER_BIN, 'run', configFile],
       cwd: root,
-      env: { ...env, EXHIBIT_MUTANTS_FILE: resultsFile, ...(seed ? { EXHIBIT_MUTANT_SEED: seed } : {}), FORCE_COLOR: '0' },
+      env: {
+        ...env,
+        EXHIBIT_MUTANTS_FILE: resultsFile,
+        ...(seed ? { EXHIBIT_MUTANT_SEED: seed } : {}),
+        ...(sample?.perLine ? { EXHIBIT_MUTANTS_PER_LINE: String(sample.perLine) } : {}),
+        ...(sample?.limit ? { EXHIBIT_MUTANT_LIMIT: String(sample.limit) } : {}),
+        FORCE_COLOR: '0'
+      },
       logFile,
       timeoutMs: budgetSeconds * 1000
     });
@@ -895,6 +930,7 @@ function describeCounts(details) {
     parts.push(` Not mutated, because the path names a test and settings.mutation_test_files does not match it: ${files.slice(0, LISTED).join(', ')}${files.length > LISTED ? `, and ${files.length - LISTED} more` : ''}. Check that ${files.length === 1 ? 'it holds' : 'they hold'} only test code.`);
   }
   if (details.complete === false) parts.push(` The budget of ${details.budget_seconds} seconds ran out, so this is a sample.`);
+  if (details.sample?.not_tested > 0) parts.push(` ${describeSample(details.sample)}`);
   if (details.not_valid > 0) parts.push(` ${details.not_valid} mutants did not compile or broke the code at load, so they do not count.`);
   if (details.equivalent > 0) parts.push(` ${details.equivalent} ${details.equivalent === 1 ? 'mutant' : 'mutants'} marked as equivalent in the policy ${details.equivalent === 1 ? 'does' : 'do'} not count.`);
   if (details.failed_in_first_run?.length > 0) {
