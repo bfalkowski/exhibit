@@ -345,3 +345,11 @@ test('readPolicy refuses code that YAML reads as another type or as empty text, 
   const quoted = await readPolicy(folderWith(t, mark(MARK.replace('replacement: a >= 0', 'replacement: "\\"\\""'))));
   assert.equal(quoted.equivalent_mutants[0].replacement, '""');
 });
+
+test('settings.feature_labels takes one or more label names, and refuses an empty list or a value that is no name', async (t) => {
+  const policy = await readPolicy(folderWith(t, 'version: 3\nsettings:\n  feature_labels: ["kind:feature", enhancement]\ndefault:\n  risk: medium\n  needs: [tests-before-after]\n'));
+  assert.deepEqual(policy.settings.feature_labels, ['kind:feature', 'enhancement']);
+  await refuses(t, 'settings:\n  feature_labels: []\n', /^evidence\.yml settings\.feature_labels /);
+  await refuses(t, 'settings:\n  feature_labels: [7]\n', /^evidence\.yml settings\.feature_labels\[0\] /);
+  await refuses(t, 'settings:\n  feature_labels: [" "]\n', /^evidence\.yml settings\.feature_labels\[0\] /);
+});

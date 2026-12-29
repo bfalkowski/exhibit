@@ -111,7 +111,10 @@ test('the schema takes an exhibit with no feature_signal, as one stored before t
   delete old.feature_signal;
   assert.deepEqual(checkExhibit({ ...evidence, classification: old }), []);
   assert.deepEqual(checkExhibit({ ...evidence, classification: { ...old, feature_signal: 'added:src/a.js' } }), []);
-  assert.notDeepEqual(checkExhibit({ ...evidence, classification: { ...old, feature_signal: 'label:bug' } }), []);
+  // Any label can be a feature label (settings.feature_labels), so label: and a name fits.
+  assert.deepEqual(checkExhibit({ ...evidence, classification: { ...old, feature_signal: 'label:kind:feature' } }), []);
+  assert.notDeepEqual(checkExhibit({ ...evidence, classification: { ...old, feature_signal: 'title:add' } }), []);
+  assert.notDeepEqual(checkExhibit({ ...evidence, classification: { ...old, feature_signal: 'label:' } }), []);
 });
 
 test('a PR that adds a file under a source path is a feature, and one that only changes a file is not', (t) => {
@@ -387,6 +390,29 @@ test('check --pr reads the base, the head, the title and the labels from the for
   assert.equal(evidence.head, sha('fix/src'));
   assert.deepEqual([evidence.classification.fix, evidence.classification.fix_signal, evidence.classification.feature, evidence.classification.signals_from], [true, 'title:fix', true, 'pr']);
   assert.deepEqual(checkExhibit(evidence), []);
+});
+
+test('check --pr with settings.feature_labels takes the labels that the policy names as a feature, and no other', async (t) => {
+  const fixture = buildRepo(t);
+  fixture.setBasePolicy('version: 3\nsettings:\n  feature_labels: ["kind:feature"]\ndefault:\n  risk: medium\n  needs:\n    - failing-before: { when: [feature] }\n');
+  const sha = (ref) => execFileSync('git', ['rev-parse', ref], { cwd: fixture.repo, encoding: 'utf8', env: gitEnv(fixture.home) }).trim();
+  const checkWith = async (labels) => {
+    const fetch = async () => {
+      const pull = { number: 7, title: 'Change the app', labels: labels.map((name) => ({ name })), base: { sha: sha('start'), ref: 'main' }, head: { sha: sha('fix/src'), ref: 'task/app' } };
+      return new Response(JSON.stringify(pull), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const code = await check(['--pr', '7', '--repo', 'owner/name'], { env: { GITHUB_TOKEN: 'test-token' }, cwd: fixture.repo, fetch, stdout: { write() {} }, collectors: undefined });
+    const evidence = readEvidence(fixture.repo);
+    assert.deepEqual(checkExhibit(evidence), []);
+    return { code, feature: evidence.classification.feature, signal: evidence.classification.feature_signal, need: evidence.requirements.find((item) => item.type === 'failing-before').status, summary: readFileSync(join(fixture.repo, '.exhibit', 'summary.md'), 'utf8') };
+  };
+  // The policy's label makes the PR a feature, so failing-before is needed, and the PR has no such test.
+  const named = await checkWith(['Kind:Feature']);
+  assert.deepEqual([named.code, named.feature, named.signal, named.need], [1, true, 'label:kind:feature', 'missing']);
+  assert.match(named.summary, /Feature: yes, from the signal label:kind:feature\./);
+  // The label feature is not in the policy's list, so it marks nothing, and nothing is needed.
+  const plain = await checkWith(['feature', 'kind:bug']);
+  assert.deepEqual([plain.code, plain.feature, plain.signal, plain.need], [0, false, null, 'skipped']);
 });
 
 test('check --pr passes the body and the repo to the revert signal', async (t) => {
