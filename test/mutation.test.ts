@@ -185,6 +185,30 @@ test('a change with a weak test needs a person, with the surviving mutants liste
   assert.equal(strongEvidence.requirements[0].details.n, weakEvidence.requirements[0].details.n);
 });
 
+test('exhibit check with mutation_per_line and mutation_limit tests a sample, and says how many mutants it left out', async (t) => {
+  const heads = { both: { 'src/a.js': eightLines('a'), 'src/b.js': eightLines('b'), 'test/both.test.js': KILLS_ALL_TEST } };
+  const sampled = buildRepo(t, { policyText: policy({ extra: '  mutation_per_line: 1\n  mutation_limit: 5\n' }), heads });
+  const run = exhibitCheck(sampled, 'both');
+  assert.equal(run.status, 0, run.stderr + run.stdout);
+  const evidence = JSON.parse(read(sampled.repo, 'evidence.json'));
+  assert.deepEqual(checkExhibit(evidence), []);
+  const { details } = evidence.requirements[0];
+  assert.deepEqual([evidence.requirements[0].status, details.n, details.killed, details.complete], ['met', 5, 5, true]);
+  assert.deepEqual([details.sample.per_line, details.sample.limit], [1, 5]);
+  assert.ok(details.sample.not_tested > 11, JSON.stringify(details.sample));
+  assert.equal('unmatched_marks' in details, false);
+  assert.match(read(sampled.repo, 'summary.md'), new RegExp(`Exhibit tested a sample of the JavaScript and TypeScript mutants, at most 1 for each changed line and at most 5 in all, so ${details.sample.not_tested} mutants were not tested\\.`));
+
+  // The same change with no sample settings: every mutant is tested, and there is no sample field.
+  const whole = buildRepo(t, { heads });
+  const all = exhibitCheck(whole, 'both');
+  assert.equal(all.status, 0, all.stderr + all.stdout);
+  const full = JSON.parse(read(whole.repo, 'evidence.json')).requirements[0].details;
+  assert.equal(full.n, 5 + details.sample.not_tested);
+  assert.equal('sample' in full, false);
+  assert.doesNotMatch(read(whole.repo, 'summary.md'), /tested a sample/);
+});
+
 test('mutants marked as equivalent in the base policy drop out of a later run, also when their lines move', async (t) => {
   const first = buildRepo(t, { heads: { weak: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': WEAK_TEST } } });
   const weak = exhibitCheck(first, 'weak');
@@ -435,7 +459,7 @@ test('with a sample, Stryker tests at most one mutant for each line and at most 
   execFileSync('git', ['checkout', '-q', 'both'], { cwd: fixture.repo, env: gitEnv(fixture.home) });
   const run = async (seed, sample = undefined) => {
     const runs = mkdtempSync(join(fixture.home, 'runs-'));
-    const outcome = await runStrykerProcess({ root: fixture.repo, mutate: ['src/a.js:1-8', 'src/b.js:1-8'], testFiles: ['test/both.test.js'], budgetSeconds: 120, seed, logFile: join(runs, 'output.log'), env: gitEnv(fixture.home), sample });
+    const outcome = await runStrykerProcess({ root: fixture.repo, mutate: ['src/a.js:1-8', 'src/b.js:1-8'], testFiles: ['test/both.test.js'], budgetSeconds: 120, seed, logFile: join(runs, 'output.log'), env: gitEnv(fixture.home), sample, dryRunTimeoutMinutes: undefined });
     assert.equal(outcome.complete, true, JSON.stringify(outcome));
     const place = (mutant) => `${relative(realpathSync(fixture.repo), mutant.fileName)}:${mutant.location.start.line}`;
     const tested = outcome.mutants.filter((mutant) => mutant.status !== 'NotSampled');

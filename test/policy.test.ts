@@ -353,3 +353,12 @@ test('settings.feature_labels takes one or more label names, and refuses an empt
   await refuses(t, 'settings:\n  feature_labels: [7]\n', /^evidence\.yml settings\.feature_labels\[0\] /);
   await refuses(t, 'settings:\n  feature_labels: [" "]\n', /^evidence\.yml settings\.feature_labels\[0\] /);
 });
+
+test('settings.mutation_per_line and mutation_limit take a whole number of 1 or more', async (t) => {
+  const policy = await readPolicy(folderWith(t, 'version: 3\nsettings:\n  mutation_per_line: 1\n  mutation_limit: 30\n'));
+  assert.deepEqual([policy.settings.mutation_per_line, policy.settings.mutation_limit], [1, 30]);
+  await refuses(t, 'settings:\n  mutation_per_line: 0\n', /^evidence\.yml settings\.mutation_per_line must be at least 1\.$/);
+  await refuses(t, 'settings:\n  mutation_limit: 0\n', /^evidence\.yml settings\.mutation_limit must be at least 1\.$/);
+  await refuses(t, 'settings:\n  mutation_limit: 2.5\n', /^evidence\.yml settings\.mutation_limit must be integer, not number\.$/);
+  await refuses(t, 'settings:\n  mutation_per_line: one\n', /^evidence\.yml settings\.mutation_per_line /);
+});
