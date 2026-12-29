@@ -100,6 +100,28 @@ test('failing-before with when is needed only for a change of that kind, fix or 
   assert.equal(feature.requirements[1].not_needed, undefined);
 });
 
+test('settings.feature_labels names the labels that mark a feature, in place of the label feature', () => {
+  const policy = { ...POLICY, settings: { ...POLICY.settings, feature_labels: ['kind:feature', 'enhancement'] } };
+  const labeled = (labels, rules: typeof POLICY = policy) => classifyChange(rules, ['relay/supervisor.js'], { title: 'Add restart', labels, branch: 'x' });
+  // The label matches in any case, and the signal names it as the policy writes it.
+  const feature = labeled(['Kind:Feature']);
+  assert.equal(feature.classification.feature, true);
+  assert.equal(feature.classification.feature_signal, 'label:kind:feature');
+  assert.equal(feature.requirements.find((item) => item.type === 'failing-before').not_needed, undefined);
+  // With two of them, the first in the policy's list is the signal.
+  assert.equal(labeled(['enhancement', 'kind:feature']).classification.feature_signal, 'label:kind:feature');
+  assert.equal(labeled(['enhancement']).classification.feature_signal, 'label:enhancement');
+  // A label that the policy does not name marks no feature, and with a list, the label feature is
+  // one of those.
+  const other = labeled(['kind:bug', 'feature']);
+  assert.equal(other.classification.feature, false);
+  assert.equal(other.classification.feature_signal, null);
+  assert.match(other.requirements.find((item) => item.type === 'failing-before').not_needed, /not needed/);
+  // The policy with no list keeps the one label feature, and does not take kind:feature.
+  assert.equal(labeled(['kind:feature'], POLICY).classification.feature, false);
+  assert.equal(labeled(['feature'], POLICY).classification.feature_signal, 'label:feature');
+});
+
 test('a change that adds a file under a source path is a feature, with no label', () => {
   const policy = { ...POLICY, settings: { ...POLICY.settings, source_paths: ['relay/**', 'lib/*.js'] } };
   const added = classifyChange(policy, ['relay/new.js', 'relay/supervisor.js'], NOT_FIX, 'evidence.yml', ['relay/new.js']);
