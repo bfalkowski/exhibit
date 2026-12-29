@@ -253,8 +253,13 @@ for (const path of WORKFLOWS) {
     assert.deepEqual(publish.permissions, { contents: 'write', 'pull-requests': 'write' });
     assert.deepEqual(publish.needs, 'check');
     assert.equal(publish.if, '${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}');
-    // Only three steps, none of them a script: the base commit, the artifact, and the released Exhibit.
-    assert.deepEqual(publish.steps.map((step) => step.uses.replace(/@.*/, '')), ['actions/checkout', 'actions/download-artifact', 'bfalkowski/exhibit']);
+    // No step is a script: the base commit, the artifact, and the released Exhibit. A release after
+    // v0.1.0 runs on Bun, so its job sets up Bun first, from a fixed commit of that action. v0.1.0
+    // ran on the runner's own Node, so a workflow that still pins it has no such step.
+    const onBun = exhibitStep(publish).uses !== 'bfalkowski/exhibit@v0.1.0';
+    const steps = onBun ? ['actions/checkout', 'actions/download-artifact', 'oven-sh/setup-bun', 'bfalkowski/exhibit'] : ['actions/checkout', 'actions/download-artifact', 'bfalkowski/exhibit'];
+    assert.deepEqual(publish.steps.map((step) => step.uses.replace(/@.*/, '')), steps);
+    for (const step of publish.steps.filter((each) => each.uses.startsWith('oven-sh/'))) assert.match(step.uses, /^oven-sh\/setup-bun@[0-9a-f]{40}$/);
     assert.ok(publish.steps.every((step) => step.run === undefined));
     assert.deepEqual(publish.steps[0].with, { ref: '${{ github.event.pull_request.base.sha }}' });
     assert.deepEqual(publish.steps[1].with, { name: 'exhibit', path: '.exhibit' });
