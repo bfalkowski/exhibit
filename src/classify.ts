@@ -15,17 +15,28 @@ const RISKS = ['low', 'medium', 'high'];
 // - classification.feature: a `feature` label, or an added path that matches a glob in
 //   settings.source_paths (spec 9.1). feature_signal says which: label:feature, or added: and the
 //   first such path, as in added:src/cache.js, or null when the change is no feature.
-// - classification.merge_without_reading: `allowed` only when every matched kind says `allowed`.
+// - classification.changed_lines: the size of the change, or null when `lines` is null. `lines`
+//   maps each changed path to its changed lines, added plus removed. The paths that a glob in
+//   size.ignore of the policy matches do not count (spec 9.1).
+// - classification.size_tiers: the `over` of each tier in size.tiers that holds, lowest first. A
+//   tier holds when the change has more changed lines than its `over`. Each one that holds raises
+//   the risk to its `risk`, adds its `needs` under the name `size over N`, and with `person: true`
+//   makes the change need a person. size_person is the `over` of the lowest such tier, or null.
+// - classification.person_paths: the changed paths that a glob in person_paths of the policy
+//   matches, sorted. Any such path makes the change need a person, whatever the evidence says.
+// - classification.merge_without_reading: `allowed` only when every matched kind says `allowed`,
+//   and no size tier and no person path makes the change need a person.
 // - classification.used_default: no kind matched, so default's rules apply. has_default says
 //   whether the policy has a default at all. Without one, the risk is high and nothing is needed,
-//   and the verdict code must not let that pass on its own.
+//   and the verdict code must not let that pass on its own. has_default and size_person are for
+//   the verdict code only: the exhibit does not hold them.
 // - classification.policy_changed: the change touches the policy file, `policyPath` in the repo,
 //   which is evidence.yml at the top of the repo unless --policy names another file.
 // - requirements: the union of the needs, in order: the kinds by name, then each kind's own order.
 //   A need that two kinds share is one requirement, and `kinds` names both. A failing-before
 //   whose `when` does not fit this change stays in the list with `not_needed`, the reason in
 //   words, so the exhibit can show it as skipped (spec 8.1).
-export function classifyChange(policy, files, pr, policyPath = 'evidence.yml', added = [], fixed = classifyFix(pr, policy.settings.fix_signals)) {
+export function classifyChange(policy, files, pr, policyPath = 'evidence.yml', added = [], fixed = classifyFix(pr, policy.settings.fix_signals), lines = null) {
   const { fix, fix_signal: fixSignal } = fixed;
   const sourcePaths = policy.settings.source_paths ?? [];
   const featureSignal = featureSignalOf(pr.labels, added, sourcePaths);
@@ -33,10 +44,19 @@ export function classifyChange(policy, files, pr, policyPath = 'evidence.yml', a
 
   const matched = matchKinds(policy.kinds, files);
   const usedDefault = matched.length === 0;
-  const rules = usedDefault ? (policy.default ? [['default', policy.default]] : []) : matched.map((name) => [name, policy.kinds[name]]);
+  const byKind = usedDefault ? (policy.default ? [['default', policy.default]] : []) : matched.map((name) => [name, policy.kinds[name]]);
 
-  const risk = rules.length === 0 ? 'high' : rules.map(([, rule]) => rule.risk).reduce((a, b) => (RISKS.indexOf(b) > RISKS.indexOf(a) ? b : a));
-  const allowed = rules.length > 0 && rules.every(([, rule]) => rule.merge_without_reading === 'allowed');
+  const ignored = policy.size?.ignore ?? [];
+  const changedLines = lines === null ? null : files.filter((file) => !ignored.some((glob) => matchesGlob(file, glob))).reduce((sum, file) => sum + (lines.get(file) ?? 0), 0);
+  const tiers = changedLines === null ? [] : (policy.size?.tiers ?? []).filter((tier) => changedLines > tier.over).sort((a, b) => a.over - b.over);
+  const sizePerson = tiers.find((tier) => tier.person === true)?.over ?? null;
+  const personPaths = files.filter((file) => (policy.person_paths ?? []).some((glob) => matchesGlob(file, glob))).sort();
+  // A tier's needs come after the kinds' needs, under the tier's name.
+  const rules = [...byKind, ...tiers.filter((tier) => tier.needs).map((tier) => [sizeTierName(tier), { needs: tier.needs }])];
+
+  const higher = (a, b) => (RISKS.indexOf(b) > RISKS.indexOf(a) ? b : a);
+  const risk = [...byKind.map(([, rule]) => rule.risk), ...tiers.map((tier) => tier.risk).filter(Boolean)].reduce(higher, byKind.length === 0 ? 'high' : 'low');
+  const allowed = byKind.length > 0 && byKind.every(([, rule]) => rule.merge_without_reading === 'allowed') && sizePerson === null && personPaths.length === 0;
 
   const requirements = [];
   const byKey = new Map();
@@ -68,11 +88,18 @@ export function classifyChange(policy, files, pr, policyPath = 'evidence.yml', a
       merge_without_reading: allowed ? 'allowed' : 'never',
       used_default: usedDefault,
       has_default: policy.default !== undefined,
-      policy_changed: files.includes(policyPath)
+      policy_changed: files.includes(policyPath),
+      changed_lines: changedLines,
+      size_tiers: tiers.map((tier) => tier.over),
+      size_person: sizePerson,
+      person_paths: personPaths
     },
     requirements
   };
 }
+
+// The name of a size tier where a requirement names its kinds, such as "size over 200".
+export const sizeTierName = (tier) => `size over ${tier.over}`;
 
 // Returns the names of the kinds in `kinds` (the policy's kinds) that a path in `paths` matches,
 // sorted by name. An empty list means no kind matched, so default's rules apply. `exhibit check`

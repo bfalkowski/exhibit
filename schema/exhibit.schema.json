@@ -39,7 +39,10 @@
         "signals_from": { "enum": ["pr", "branch"], "description": "pr: the forge gave the title, labels and branch. branch: only the local branch name was known." },
         "merge_without_reading": { "enum": ["allowed", "never"] },
         "used_default": { "type": "boolean" },
-        "policy_changed": { "type": "boolean" }
+        "policy_changed": { "type": "boolean" },
+        "changed_lines": { "type": ["integer", "null"], "minimum": 0, "description": "The size of the change: its changed lines, added plus removed, without the paths in size.ignore of the policy. null when the size is not known. exhibit check always writes it, but the schema does not require it, so an exhibit stored before it was added still fits." },
+        "size_tiers": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "description": "The `over` of each size tier of the policy that holds for this change, lowest first." },
+        "person_paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The changed paths that a glob in person_paths of the policy matches, sorted. Any such path makes the verdict needs_person." }
       }
     },
     "requirements": {
@@ -67,7 +70,7 @@
         "additionalProperties": false,
         "required": ["type", "status", "how_to_fix"],
         "properties": {
-          "type": { "enum": ["tests-before-after", "failing-before", "mutation", "condition-pairs", "probe", "policy-change", "no-rule", "tracker"] },
+          "type": { "enum": ["tests-before-after", "failing-before", "mutation", "condition-pairs", "probe", "policy-change", "no-rule", "tracker", "person-path", "size"] },
           "name": { "type": "string", "minLength": 1 },
           "status": { "enum": ["missing", "failed", "skipped", "error"] },
           "how_to_fix": { "type": "string", "minLength": 1 }

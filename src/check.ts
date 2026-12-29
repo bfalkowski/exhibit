@@ -69,9 +69,9 @@ export const COLLECTORS = Object.freeze({
 // commits.
 export async function buildExhibit(change, { collectors = COLLECTORS, runTests = runTestsOnBaseAndHead, runBaseWithPrTests = runTestsOnBaseWithPrTests, clock = () => performance.now(), now = () => new Date(), environment = currentEnvironment() } = {}) {
   const files = [...new Set(change.files)].sort();
-  const { classification, requirements } = classifyChange(change.policy, files, change.pr, change.policyFile.path, change.added ?? [], change.fixed);
+  const { classification, requirements } = classifyChange(change.policy, files, change.pr, change.policyFile.path, change.added ?? [], change.fixed, change.lines ?? null);
   const policyName = change.policyFile.path;
-  const { has_default: hasDefault, ...shown } = classification;
+  const { has_default: hasDefault, size_person: sizePerson, ...shown } = classification;
 
   let testRuns;
   const withPrTests = new Map();
@@ -143,6 +143,24 @@ export async function buildExhibit(change, { collectors = COLLECTORS, runTests =
     });
   }
 
+  if (classification.person_paths.length > 0) {
+    const paths = classification.person_paths;
+    const shown = paths.slice(0, PATHS_LISTED).join(', ');
+    const more = paths.length > PATHS_LISTED ? `, and ${paths.length - PATHS_LISTED} more` : '';
+    gaps.push({
+      type: 'person-path',
+      status: 'missing',
+      how_to_fix: `This change touches ${paths.length === 1 ? 'a path' : 'paths'} that ${policyName} says always ${paths.length === 1 ? 'needs' : 'need'} a person (person_paths), whatever the evidence says: ${shown}${more}. Ask a maintainer to review the change.`
+    });
+  }
+  if (sizePerson !== null) {
+    gaps.push({
+      type: 'size',
+      status: 'missing',
+      how_to_fix: `This change has ${classification.changed_lines} changed lines, and ${policyName} says a change with more than ${sizePerson} always needs a person (size.tiers). Ask a maintainer to review the change, or split it into smaller PRs.`
+    });
+  }
+
   if (trackerGap) {
     gaps.push({
       type: 'tracker',
@@ -208,6 +226,9 @@ export function currentEnvironment() {
   return { bun: `${process.versions.bun.split('.').slice(0, 2).join('.')}.x`, os: process.platform };
 }
 
+// How many person paths a gap names. The exhibit lists them all in classification.person_paths.
+const PATHS_LISTED = 5;
+
 export const VERDICT_WORDS = {
   meets_policy: 'meets the policy',
   needs_person: 'needs a person',
@@ -233,6 +254,10 @@ export function renderSummary(exhibit, { shadow = false, notes = [] } = {}) {
   else if (exhibit.gaps.some((gap) => gap.type === 'no-rule')) lines.push('- No kind of change matched the changed files, and the policy has no default, so no rule covers this change.');
   else lines.push('- No kind of change matched the changed files, so the default rules apply.');
   lines.push(`- Risk: ${c.risk}.`);
+  if (typeof c.changed_lines === 'number') {
+    const tiers = (c.size_tiers ?? []).length === 0 ? '' : ` More than ${c.size_tiers.join(' and ')}, so the policy's rules for that size apply.`;
+    lines.push(`- Changed lines: ${c.changed_lines}.${tiers}`);
+  }
   lines.push(`- Fix: ${c.fix ? `yes, from the signal ${c.fix_signal}` : 'no'}. Feature: ${c.feature ? `yes, from the signal ${c.feature_signal}` : 'no'}.`);
   for (const note of notes) lines.push(`- ${note.charAt(0).toUpperCase()}${note.slice(1)}`);
   if (c.signals_from === 'branch') {

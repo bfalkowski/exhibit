@@ -81,11 +81,12 @@ export function backtest({ lines, labels, policy, exhibits = new Map(), from = n
  *   neither. Then the status is `unknown`. A rerun that gave error or skipped tells nothing, so
  *   the body or none gives the status then.
  * - verdict: needs_person when a requirement is not met, or when the PR changes the policy file,
- *   or when no rule covers it, as exhibit check gives it (spec 9.8). An unknown requirement
+ *   or when no rule covers it, or when it touches a person path or is over a size that needs a
+ *   person, as exhibit check gives it (spec 9.8). An unknown requirement
  *   counts as not met: Exhibit could not tell, so a person would have had to read it. Otherwise
  *   meets_policy.
  * - missing: the requirements that are not met, as short names such as tests-before-after or
- *   probe manual, then policy-change or no-rule.
+ *   probe manual, then policy-change, no-rule, person-path or size.
  * - basis: `exhibit`, `rerun`, `body` or `none`, as for `from`, for the PR as a whole. `rerun`
  *   when the PR has no exhibit and a rerun gave at least one requirement.
  * - unknown_only: needs_person only because of unknown requirements.
@@ -94,7 +95,8 @@ export function judge(line, rules, exhibit, rerun = null) {
   const files = line.files.map((file) => file.path);
   const fixed = { fix: line.classification.fix, fix_signal: line.classification.fix_signal };
   // history.jsonl does not say which files a PR added, so only the feature label marks a feature.
-  const { classification, requirements } = classifyChange(rules, files, { title: line.title, labels: line.labels, branch: '' }, DEFAULT_POLICY, [], fixed);
+  const lines = new Map(line.files.map((file) => [file.path, (file.additions ?? 0) + (file.deletions ?? 0)]));
+  const { classification, requirements } = classifyChange(rules, files, { title: line.title, labels: line.labels, branch: '' }, DEFAULT_POLICY, [], fixed, lines);
   const section = typeof line.evidence_section === 'string' ? line.evidence_section : evidenceSection(line.body);
   const judged = requirements.filter((requirement) => !requirement.not_needed).map((requirement) => {
     const found = exhibit?.requirements?.find((item) => item.type === requirement.type && sameParams(item.params, requirement.params));
@@ -108,6 +110,8 @@ export function judge(line, rules, exhibit, rerun = null) {
   const gaps = [];
   if (classification.policy_changed) gaps.push('policy-change');
   if (classification.used_default && !classification.has_default) gaps.push('no-rule');
+  if (classification.person_paths.length > 0) gaps.push('person-path');
+  if (classification.size_person !== null) gaps.push('size');
   const verdict = notMet.length === 0 && gaps.length === 0 ? 'meets_policy' : 'needs_person';
   const basis = exhibit ? 'exhibit' : judged.some((requirement) => requirement.from === 'rerun') ? 'rerun' : section !== null ? 'body' : 'none';
   return {
