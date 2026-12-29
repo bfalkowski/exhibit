@@ -356,14 +356,6 @@ test('settings.feature_labels takes one or more label names, and refuses an empt
   await refuses(t, 'settings:\n  feature_labels: [" "]\n', /^evidence\.yml settings\.feature_labels\[0\] /);
 });
 
-test('settings.mutation_per_line and mutation_limit take a whole number of 1 or more', async (t) => {
-  const policy = await readPolicy(folderWith(t, 'version: 3\nsettings:\n  mutation_per_line: 1\n  mutation_limit: 30\n'));
-  assert.deepEqual([policy.settings.mutation_per_line, policy.settings.mutation_limit], [1, 30]);
-  await refuses(t, 'settings:\n  mutation_per_line: 0\n', /^evidence\.yml settings\.mutation_per_line must be at least 1\.$/);
-  await refuses(t, 'settings:\n  mutation_limit: 0\n', /^evidence\.yml settings\.mutation_limit must be at least 1\.$/);
-  await refuses(t, 'settings:\n  mutation_limit: 2.5\n', /^evidence\.yml settings\.mutation_limit must be integer, not number\.$/);
-  await refuses(t, 'settings:\n  mutation_per_line: one\n', /^evidence\.yml settings\.mutation_per_line /);
-
 test('person_paths and size are read, and a tier that says nothing, a repeated over or an empty list is refused', async (t) => {
   const rest = 'default:\n  risk: medium\n  needs: [tests-before-after]\n';
   const policy = await readPolicy(folderWith(t, `version: 3\nperson_paths: [".github/workflows/**"]\nsize:\n  ignore: ["bun.lock"]\n  tiers:\n    - over: 200\n      risk: high\n      needs:\n        - failing-before:\n        - mutation: { min: 0.8 }\n    - { over: 500, person: true }\n${rest}`));
@@ -382,4 +374,13 @@ test('person_paths and size are read, and a tier that says nothing, a repeated o
   await refuses(t, 'size:\n  tiers:\n    - { over: -1, person: true }\n', /^evidence\.yml size\.tiers\[0\]\.over must be at least 0\.$/);
   await refuses(t, 'size:\n  tiers:\n    - { over: 200, needs: [mutation] }\n', /^evidence\.yml size\.tiers\[0\]\.needs\[0\] is a bare mutation/);
   await refuses(t, 'size:\n  tiers:\n    - { over: 200, person: true }\n    - { over: 200, risk: high }\n', /^evidence\.yml size\.tiers\[1\] has the same over, 200, as size\.tiers\[0\]\. Put the rules for one size in one tier\.$/);
+});
+
+test('settings.mutation_per_line and mutation_limit take a whole number of 1 or more', async (t) => {
+  const policy = await readPolicy(folderWith(t, 'version: 3\nsettings:\n  mutation_per_line: 1\n  mutation_limit: 30\n'));
+  assert.deepEqual([policy.settings.mutation_per_line, policy.settings.mutation_limit], [1, 30]);
+  await refuses(t, 'settings:\n  mutation_per_line: 0\n', /^evidence\.yml settings\.mutation_per_line must be at least 1\.$/);
+  await refuses(t, 'settings:\n  mutation_limit: 0\n', /^evidence\.yml settings\.mutation_limit must be at least 1\.$/);
+  await refuses(t, 'settings:\n  mutation_limit: 2.5\n', /^evidence\.yml settings\.mutation_limit must be integer, not number\.$/);
+  await refuses(t, 'settings:\n  mutation_per_line: one\n', /^evidence\.yml settings\.mutation_per_line /);
 });
