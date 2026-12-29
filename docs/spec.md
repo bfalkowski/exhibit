@@ -994,7 +994,7 @@ The backtest (section 9.9) asks what the policy would have said about past PRs. 
 
 The report gives the share of PRs that were later fixed, with its count and its 95% Clopper-Pearson interval, for each of these groups:
 
-- Each verdict.
+- Each verdict. An `inconclusive` verdict (section 9.8) has a row of its own, so it is not in the `needs_person` rate, and the first line's test does not count it.
 - Each size: 0 to 50 changed lines, 51 to 200, 201 to 500, and more than 500. The sizes are fixed, so two scorecards can be compared.
 - Each verdict for the PRs of one size. A big PR is later fixed more often than a small one, whatever its verdict. So a verdict earns trust only when it sorts PRs of the same size.
 - Each kind of change and verdict. A PR counts under each kind that it matches, and under `default` when it matches none. The `meets_policy` row of a kind is the number for a rung (section 9.10).

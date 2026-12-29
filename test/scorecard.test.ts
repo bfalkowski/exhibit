@@ -149,3 +149,14 @@ test('the report holds the same facts in markdown and in HTML, and no time', () 
   assert.match(report.html, /30 of 40, 75% \(59% to 87%\)/);
   assert.deepEqual(buildScorecardReport(scorecard(twoGroups(30, 1)), { repo: 'acme/widgets' }), report);
 });
+
+test('an inconclusive verdict has a row of its own, and is not in the needs_person rate', () => {
+  const lines = [pr(1), pr(2), pr(3), pr(50, { merged: day(20), fixes: [[2, 0.9], [3, 0.9]] }), LAST];
+  const exhibits = new Map([[1, exhibit('meets_policy')], [2, exhibit('needs_person')], [3, exhibit('inconclusive')]]);
+  const result = scorecard({ lines, exhibits, waitDays: 5 });
+  const row = (verdict) => result.by_verdict.find((item) => item.verdict === verdict);
+  assert.deepEqual([row('inconclusive').prs, row('inconclusive').later_fixed.count], [1, 1]);
+  // PR 3 was later fixed too, but it does not count for needs_person.
+  assert.deepEqual([row('needs_person').prs, row('needs_person').later_fixed.count], [1, 1]);
+  assert.deepEqual([row('meets_policy').prs, row('meets_policy').later_fixed.count], [1, 0]);
+});
