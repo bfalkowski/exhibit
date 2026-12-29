@@ -48,6 +48,18 @@
           },
           "description": "The signals that mark a PR as a fix, and the not_pr: signals that mark a PR as no fix (spec 9.1). null or absent means the defaults [label:bug, title:fix, branch:fix/]."
         },
+        "feature_labels": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^\\S(.*\\S)?$"
+          },
+          "description": "The PR labels that mark a PR as a feature (spec 9.1), such as kind:feature. Case does not matter. null or absent means the one label feature."
+        },
         "source_paths": {
           "type": [
             "array",
@@ -57,7 +69,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "Globs on file paths that mark source code (spec 9.1). A PR that adds a file that one of them matches is a feature. null or absent means no path is source, so only the feature label marks a feature."
+          "description": "Globs on file paths that mark source code (spec 9.1). A PR that adds a file that one of them matches is a feature. null or absent means no path is source, so only a feature label marks a feature."
         },
         "jira": {
           "type": "object",
