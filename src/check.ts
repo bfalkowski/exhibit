@@ -7,14 +7,14 @@ import { describeSkip, skipApplies } from './skip.ts';
 import { describeBaseError, runTestsOnBaseAndHead, runTestsOnBaseWithPrTests, testsBeforeAfter } from './test-runs.ts';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-const STATUSES = ['met', 'missing', 'failed', 'skipped', 'error'];
+const STATUSES = ['met', 'missing', 'failed', 'skipped', 'unknown', 'error'];
 
 // The exit code of exhibit check for each verdict (spec 7 and 9.8).
-export const EXIT_CODES = Object.freeze({ meets_policy: 0, needs_person: 1, error: 2 });
+export const EXIT_CODES = Object.freeze({ meets_policy: 0, needs_person: 1, inconclusive: 1, error: 2 });
 
 // The exit code of exhibit check for an exhibit (spec 9.8 and 10). In shadow mode it is always
 // 0. In enforce mode it is the verdict's code, except that a skip (src/skip.ts) turns
-// needs_person into 0. The verdict itself stays needs_person.
+// needs_person or inconclusive into 0. The verdict itself stays as it is.
 export function exitCode(exhibit, { shadow = false } = {}) {
   if (shadow) return 0;
   return skipApplies(exhibit) ? 0 : EXIT_CODES[exhibit.verdict];
@@ -63,6 +63,8 @@ export const COLLECTORS = Object.freeze({
 // valid status, makes that requirement `error`, and the verdict `error`. The verdict is
 // `meets_policy` only when every requirement is `met` and nothing else needs a person: a change
 // to evidence.yml always needs a person (spec 15), and so does a change that no rule covers.
+// It is `inconclusive` when every gap is `unknown`: nothing is missing and nothing failed, but
+// Exhibit could not tell (spec 9.8). One gap of another status makes it `needs_person`.
 //
 // `clock` gives milliseconds for duration_ms, and `now` the time for created_at. These and
 // `environment` are the only parts of the result that can differ between two runs on the same
@@ -152,7 +154,9 @@ export async function buildExhibit(change, { collectors = COLLECTORS, runTests =
   }
 
   const statuses = collected.map((item) => item.status);
-  const verdict = statuses.includes('error') ? 'error' : gaps.length === 0 ? 'meets_policy' : 'needs_person';
+  // Every gap is `unknown`: nothing is missing and nothing failed, but Exhibit could not tell.
+  const onlyUnknown = gaps.length > 0 && gaps.every((gap) => gap.status === 'unknown');
+  const verdict = statuses.includes('error') ? 'error' : gaps.length === 0 ? 'meets_policy' : onlyUnknown ? 'inconclusive' : 'needs_person';
 
   return {
     exhibit_version: pkg.version,
@@ -211,6 +215,7 @@ export function currentEnvironment() {
 export const VERDICT_WORDS = {
   meets_policy: 'meets the policy',
   needs_person: 'needs a person',
+  inconclusive: 'cannot tell',
   error: 'Exhibit failed'
 };
 
@@ -258,6 +263,9 @@ export function renderSummary(exhibit, { shadow = false, notes = [] } = {}) {
     const name = gap.name ? ` ${gap.name}` : '';
     lines.push(`${i + 1}. ${gap.type}${name}: ${gap.status}. ${gap.how_to_fix}`);
   });
+  if (exhibit.gaps.some((gap) => gap.status === 'unknown')) {
+    lines.push('', 'An unknown requirement counts as not met: Exhibit ran the check and could not tell. The verdict is inconclusive when every gap is unknown, and needs_person when one is not.');
+  }
   if (exhibit.gaps.some((gap) => gap.status === 'skipped')) {
     lines.push('', 'A skipped requirement counts as not met: the verdict is meets_policy only when every requirement is met.');
   }

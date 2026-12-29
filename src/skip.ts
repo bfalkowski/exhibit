@@ -36,10 +36,10 @@ export async function readSkip(pr, { head, labelAddedBy }) {
   return { status, by, reason, head };
 }
 
-// True when the skip lets the PR through in enforce mode: a full skip on a needs_person verdict.
-// A skip never lets an error through, because then Exhibit itself failed.
+// True when the skip lets the PR through in enforce mode: a full skip on a needs_person or an
+// inconclusive verdict. A skip never lets an error through, because then Exhibit itself failed.
 export function skipApplies(exhibit) {
-  return exhibit.verdict === 'needs_person' && exhibit.skip?.status === 'recorded';
+  return ['needs_person', 'inconclusive'].includes(exhibit.verdict) && exhibit.skip?.status === 'recorded';
 }
 
 const LOGIN = /^[A-Za-z0-9-]+(\[bot\])?$/;
@@ -60,7 +60,7 @@ export function describeSkip(exhibit, { enforce, quote = (text) => text }) {
   const by = skip.by === null ? 'someone the forge does not name' : LOGIN.test(skip.by) ? skip.by : quote(skip.by);
   const lines = [`Skip, read at head commit ${skip.head.slice(0, 7)}: the label ${SKIP_LABEL} was added by ${by}. Reason: ${quote(skip.reason)}`];
   if (!enforce) lines.push('Shadow mode, so the skip changes nothing. It is recorded and counted.');
-  else if (exhibit.verdict === 'needs_person') lines.push('The verdict stays needs_person, but the skip lets the PR through. It is recorded and counted.');
+  else if (['needs_person', 'inconclusive'].includes(exhibit.verdict)) lines.push(`The verdict stays ${exhibit.verdict}, but the skip lets the PR through. It is recorded and counted.`);
   else if (exhibit.verdict === 'error') lines.push('A skip does not let an error through: Exhibit itself failed, so the check still fails.');
   else lines.push('The verdict is meets_policy, so the skip was not needed. It is recorded and counted.');
   return lines;

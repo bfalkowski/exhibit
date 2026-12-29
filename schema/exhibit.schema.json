@@ -52,14 +52,14 @@
           "type": { "enum": ["tests-before-after", "failing-before", "mutation", "condition-pairs", "probe"] },
           "params": { "type": "object" },
           "kinds": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
-          "status": { "enum": ["met", "missing", "failed", "skipped", "error"] },
+          "status": { "enum": ["met", "missing", "failed", "skipped", "unknown", "error"] },
           "details": { "type": "object" },
           "author": { "enum": ["builder", "hidden"] },
           "duration_ms": { "type": "integer", "minimum": 0 }
         }
       }
     },
-    "verdict": { "enum": ["meets_policy", "needs_person", "error"] },
+    "verdict": { "enum": ["meets_policy", "needs_person", "inconclusive", "error"] },
     "gaps": {
       "type": "array",
       "items": {
@@ -69,7 +69,7 @@
         "properties": {
           "type": { "enum": ["tests-before-after", "failing-before", "mutation", "condition-pairs", "probe", "policy-change", "no-rule", "tracker"] },
           "name": { "type": "string", "minLength": 1 },
-          "status": { "enum": ["missing", "failed", "skipped", "error"] },
+          "status": { "enum": ["missing", "failed", "skipped", "unknown", "error"] },
           "how_to_fix": { "type": "string", "minLength": 1 }
         }
       }
