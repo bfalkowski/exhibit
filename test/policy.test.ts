@@ -85,7 +85,7 @@ test('readPolicy gives an empty policy with the default fix signals when there i
 });
 
 test('readPolicy refuses an unknown item type, and names the item', async (t) => {
-  await refuses(t, kind('    needs:\n      - tests-before-after\n      - mutaton: { min: 0.8 }\n'), /^evidence\.yml kinds\.relay-core\.needs\[1\] has the unknown item type "mutaton"\. The types are tests-before-after, failing-before, mutation, condition-pairs and probe\.$/);
+  await refuses(t, kind('    needs:\n      - tests-before-after\n      - mutaton: { min: 0.8 }\n'), /^evidence\.yml kinds\.relay-core\.needs\[1\] has the unknown item type "mutaton"\. The types are tests-before-after, tests-kept, failing-before, mutation, condition-pairs and probe\.$/);
   await refuses(t, kind('    needs: [screenshots]\n'), /^evidence\.yml kinds\.relay-core\.needs\[0\] has the unknown item type "screenshots"\./);
   await refuses(t, kind('    needs: [mutation]\n'), /^evidence\.yml kinds\.relay-core\.needs\[0\] is a bare mutation, which needs a min/);
 });
@@ -374,4 +374,13 @@ test('person_paths and size are read, and a tier that says nothing, a repeated o
   await refuses(t, 'size:\n  tiers:\n    - { over: -1, person: true }\n', /^evidence\.yml size\.tiers\[0\]\.over must be at least 0\.$/);
   await refuses(t, 'size:\n  tiers:\n    - { over: 200, needs: [mutation] }\n', /^evidence\.yml size\.tiers\[0\]\.needs\[0\] is a bare mutation/);
   await refuses(t, 'size:\n  tiers:\n    - { over: 200, person: true }\n    - { over: 200, risk: high }\n', /^evidence\.yml size\.tiers\[1\] has the same over, 200, as size\.tiers\[0\]\. Put the rules for one size in one tier\.$/);
+});
+
+test('tests-kept is a bare evidence item in a kind, in default and in a size tier, and takes no fields', async (t) => {
+  const policy = await readPolicy(folderWith(t, 'version: 3\nsize:\n  tiers:\n    - { over: 200, needs: [tests-kept] }\nkinds:\n  code:\n    match: ["src/**"]\n    risk: high\n    needs:\n      - tests-kept:\ndefault:\n  risk: medium\n  needs: [tests-before-after, tests-kept]\n'));
+  assert.deepEqual(policy.kinds.code.needs, ['tests-kept']);
+  assert.deepEqual(policy.default.needs, ['tests-before-after', 'tests-kept']);
+  assert.deepEqual(policy.size.tiers[0].needs, ['tests-kept']);
+  await refuses(t, 'default:\n  risk: medium\n  needs:\n    - tests-kept: { min: 1 }\n', /^evidence\.yml default\.needs\[0\]\.tests-kept /);
+  await refuses(t, 'default:\n  risk: medium\n  needs: [tests-keep]\n', /^evidence\.yml default\.needs\[0\] has the unknown item type "tests-keep"\. The types are tests-before-after, tests-kept, failing-before, mutation, condition-pairs and probe\.$/);
 });

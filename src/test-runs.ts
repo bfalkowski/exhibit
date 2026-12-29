@@ -477,7 +477,7 @@ export async function testsKept(requirement, context) {
 // More words for the tests-kept line in summary.md.
 export function describeTestsKept(details) {
   if (typeof details.ran_on_base !== 'number') return '';
-  return ` ${details.ran_on_base} tests ran on the base. ${details.removed.length} of them are not in the head's results, and ${details.skipped.length} are skipped on the head.`;
+  return ` Tests that ran on the base: ${details.ran_on_base}. Not in the head's results: ${details.removed.length}. Skipped on the head: ${details.skipped.length}.`;
 }
 
 // A line for summary.md that says the base gave no results, so only the head counts. When the

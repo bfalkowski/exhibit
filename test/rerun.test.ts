@@ -61,8 +61,8 @@ function fakeRun(statusOf, step = 10) {
   return { collectorsFor, clock: () => now, calls };
 }
 
-test('the cheap requirements are tests-before-after, failing-before and probes, not mutation', () => {
-  assert.deepEqual([...CHEAP], ['tests-before-after', 'failing-before', 'probe']);
+test('the cheap requirements are tests-before-after, tests-kept, failing-before and probes, not mutation', () => {
+  assert.deepEqual([...CHEAP], ['tests-before-after', 'tests-kept', 'failing-before', 'probe']);
 });
 
 test('a collector error on one PR gives that PR error, and the next PR still runs', async (t) => {

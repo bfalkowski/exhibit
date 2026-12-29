@@ -6,7 +6,8 @@ import { describeTestsKept, TestResults, testsKept } from '../src/test-runs.ts';
 
 // Test results where every name starts with its file, as Bun and Node 22 give them.
 const results = (entries: [string, string][]) => new TestResults(entries, entries.map(([name]) => name));
-const kept = (base: TestResults | undefined, head: TestResults, more = {}) => testsKept({}, { testRuns: async () => ({ base, head, ...more }) });
+type Result = { status: string, how_to_fix?: string, details: { ran_on_base?: number | null, removed?: string[], skipped?: string[], base_error?: object } };
+const kept = (base: TestResults | undefined, head: TestResults, more = {}): Promise<Result> => testsKept({}, { testRuns: async () => ({ base, head, ...more }) });
 
 const BASE: [string, string][] = [['test/a.test.js > adds', 'passed'], ['test/a.test.js > subtracts', 'passed'], ['test/b.test.js > sorts', 'failed'], ['test/b.test.js > later', 'skipped']];
 
@@ -18,7 +19,7 @@ test('a head that has every test that ran on the base is met, and new tests chan
   assert.equal(more.status, 'met');
   // A test that the base skipped did not run there, so the head can drop it.
   assert.equal((await kept(results(BASE), results(BASE.slice(0, 3)))).status, 'met');
-  assert.equal(describeTestsKept(same.details), " 3 tests ran on the base. 0 of them are not in the head's results, and 0 are skipped on the head.");
+  assert.equal(describeTestsKept(same.details), " Tests that ran on the base: 3. Not in the head's results: 0. Skipped on the head: 0.");
 });
 
 test('a test that ran on the base and is gone on the head is missing, also when it failed on the base', async () => {
