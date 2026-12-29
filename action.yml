@@ -9,7 +9,7 @@
 # not set up Bun itself: exhibit check runs the repo's own tests, and they must run on the Bun that
 # the repo set up.
 name: Exhibit
-description: Every pull request brings its own evidence. Runs exhibit check or exhibit publish.
+description: Every pull request brings its own evidence. Runs exhibit check, collect, judge or publish.
 author: bfalkowski
 branding:
   icon: check-square
@@ -17,7 +17,7 @@ branding:
 
 inputs:
   command:
-    description: The command to run, check or publish. Run publish only for a PR from the same repo, never for one from a fork. It stores and posts the file that the check job made, and the check job runs the PR's code.
+    description: The command to run, check, collect, judge or publish. collect and judge are check in two steps. collect runs the PR's code and uploads the raw results as the artifact exhibit-raw. judge runs in a job that never runs the PR's code, after that job has downloaded exhibit-raw to .exhibit, and it gives the verdict. Run publish only for a PR from the same repo, never for one from a fork. It stores and posts the file that the check job made, and the check job runs the PR's code.
     required: false
     default: check
   policy:
@@ -33,7 +33,7 @@ inputs:
     required: false
     default: 'false'
   enforce:
-    description: false is shadow mode, and the check step succeeds whatever the verdict (check --shadow). true fails the check step on needs_person, on inconclusive and on error, and publish says so in the comment (publish --enforce). With true, a needs_person PR that carries a skip, the label exhibit-skip and a line in its body that starts with "Exhibit skip:" and gives a reason, passes the check step. A new label or a body edit does not run the check again, so after you add a skip, re-run the check job.
+    description: false is shadow mode, and the check step succeeds whatever the verdict (check --shadow). It is the same for collect and judge. true fails the check step on needs_person, on inconclusive and on error, and publish says so in the comment (publish --enforce). With true, a needs_person PR that carries a skip, the label exhibit-skip and a line in its body that starts with "Exhibit skip:" and gives a reason, passes the check step. A new label or a body edit does not run the check again, so after you add a skip, re-run the check job.
     required: false
     default: 'false'
   token:
@@ -71,6 +71,13 @@ runs:
             if [ -n "$INPUT_POLICY" ]; then args+=(--policy "$INPUT_POLICY"); fi
             if [ "$INPUT_ENFORCE" = false ]; then args+=(--shadow); fi
             ;;
+          collect | judge)
+            # The two steps of check (spec 9.17). collect runs the PR's code and gives no verdict.
+            # judge runs no code of the PR. It refuses raw results for another base or head.
+            args=("$INPUT_COMMAND" --pr "$PR_NUMBER" --repo "$GITHUB_REPOSITORY")
+            if [ -n "$INPUT_POLICY" ]; then args+=(--policy "$INPUT_POLICY"); fi
+            if [ "$INPUT_ENFORCE" = false ]; then args+=(--shadow); fi
+            ;;
           publish)
             # The check job ran the PR's code, which can rewrite evidence.json. --head with --pr and
             # --repo makes publish refuse an exhibit for another PR or commit than this event's.
@@ -80,19 +87,34 @@ runs:
             if [ "$INPUT_COMMENT" = true ]; then args+=(--comment); fi
             if [ "$INPUT_ENFORCE" = true ]; then args+=(--enforce); fi
             ;;
-          *) bad command 'check or publish' "$INPUT_COMMAND" ;;
+          *) bad command 'check, collect, judge or publish' "$INPUT_COMMAND" ;;
         esac
         exec bun "$GITHUB_ACTION_PATH/bin/exhibit.ts" "${args[@]}"
 
-    # exhibit check writes summary.md for every verdict, and for a run that failed before it had
-    # one, so the job summary shows an error in shadow mode too.
+    # exhibit collect gives no verdict. Its raw results, with the logs and the probe files, go to
+    # the job that judges. That job downloads the artifact to .exhibit.
+    - name: Upload the raw results
+      if: ${{ !cancelled() && inputs.command == 'collect' }}
+      uses: actions/upload-artifact@v6
+      with:
+        name: exhibit-raw
+        path: |
+          .exhibit/raw/
+          .exhibit/probes/
+          .exhibit/tests/
+        include-hidden-files: true
+        if-no-files-found: warn
+        overwrite: true
+
+    # exhibit check and exhibit judge write summary.md for every verdict, and for a run that
+    # failed before it had one, so the job summary shows an error in shadow mode too.
     - name: Show the summary
-      if: ${{ !cancelled() && inputs.command == 'check' }}
+      if: ${{ !cancelled() && (inputs.command == 'check' || inputs.command == 'judge') }}
       shell: bash
       run: cat .exhibit/summary.md >> "$GITHUB_STEP_SUMMARY"
 
     - name: Upload the exhibit
-      if: ${{ !cancelled() && inputs.command == 'check' }}
+      if: ${{ !cancelled() && (inputs.command == 'check' || inputs.command == 'judge') }}
       uses: actions/upload-artifact@v6
       with:
         name: exhibit

@@ -67,6 +67,10 @@ export const COLLECTORS = Object.freeze({
 // It is `inconclusive` when every gap is `unknown`: nothing is missing and nothing failed, but
 // Exhibit could not tell (spec 9.8). One gap of another status makes it `needs_person`.
 //
+// `change.raw` is null, or the raw folder of the two steps (spec 9.17): { mode: 'record', dir }
+// when the run also keeps raw results, and { mode: 'replay', dir } when it reads them and runs no
+// command of the repo.
+//
 // `clock` gives milliseconds for duration_ms, and `now` the time for created_at. These and
 // `environment` are the only parts of the result that can differ between two runs on the same
 // commits.
@@ -77,6 +81,7 @@ export async function buildExhibit(change, { collectors = COLLECTORS, runTests =
   const { has_default: hasDefault, size_person: sizePerson, ...shown } = classification;
 
   let testRuns;
+  const raw = change.raw ?? null;
   const withPrTests = new Map();
   const context = {
     cwd: change.cwd,
@@ -87,10 +92,14 @@ export async function buildExhibit(change, { collectors = COLLECTORS, runTests =
     settings: change.policy?.settings ?? {},
     // The mutants that a person marked as equivalent in the policy (spec 9.5).
     equivalentMutants: change.policy?.equivalent_mutants ?? [],
-    testRuns: () => (testRuns ??= runTests({ cwd: change.cwd, base: change.base, head: change.head, settings: change.policy?.settings ?? {}, env: change.env ?? process.env })),
+    // null, or { mode, dir }: the raw folder of the collecting and judging steps (spec 9.17).
+    raw,
+    testRuns: () => (testRuns ??= runTests({ cwd: change.cwd, base: change.base, head: change.head, settings: change.policy?.settings ?? {}, env: change.env ?? process.env, raw })),
     baseWithPrTests: (paths) => {
       const key = paths.join('\0');
-      if (!withPrTests.has(key)) withPrTests.set(key, runBaseWithPrTests({ cwd: change.cwd, base: change.base, head: change.head, paths, settings: change.policy?.settings ?? {}, env: change.env ?? process.env }));
+      // Each set of paths has runs of its own in the raw folder: base-pr-tests, base-pr-tests-2.
+      const name = withPrTests.size === 0 ? 'base-pr-tests' : `base-pr-tests-${withPrTests.size + 1}`;
+      if (!withPrTests.has(key)) withPrTests.set(key, runBaseWithPrTests({ cwd: change.cwd, base: change.base, head: change.head, paths, settings: change.policy?.settings ?? {}, env: change.env ?? process.env, raw: raw ? { ...raw, name } : null }));
       return withPrTests.get(key);
     }
   };

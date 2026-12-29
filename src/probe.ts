@@ -29,7 +29,15 @@ export const DEFAULT_PROBE_TIMEOUT_SECONDS = 600;
 // and each artifact that exists is copied there under its own path. A hidden probe (`hidden`) keeps
 // nothing: its output goes nowhere and its artifacts are not copied, so the exhibit holds only its
 // status (spec 9.7).
-export async function runProbe({ name, run, artifacts = [], hidden = false }, { worktree, outDir, outPath, timeoutSeconds, env = process.env }) {
+export async function runProbe(probe, options) {
+  return probeResult(probe, await runProbeRaw(probe, options), options);
+}
+
+// Runs the probe's command and gives back its raw result, with no status: { exit, artifacts,
+// missing_artifacts }. `exit` is how the command ended: { code, signal, timedOut }. `artifacts`
+// lists the copies, and is empty for a hidden probe. The collecting step keeps this record for
+// the judging step (spec 9.17).
+export async function runProbeRaw({ run, artifacts = [], hidden = false }, { worktree, outDir, outPath, timeoutSeconds, env = process.env }) {
   if (!hidden) await mkdir(outDir, { recursive: true });
   const own = await mkdtemp(join(tmpdir(), 'exhibit-probe-'));
   let outcome;
@@ -58,6 +66,12 @@ export async function runProbe({ name, run, artifacts = [], hidden = false }, { 
     }
   }
 
+  return { exit: { code: outcome.code, signal: outcome.signal ?? null, timedOut: outcome.timedOut === true }, artifacts: copied, missing_artifacts: missing };
+}
+
+// The status of a probe from its raw result (runProbeRaw): { status, details, how_to_fix }. It
+// runs no command, so the judging step can call it on a record that the collecting step kept.
+export function probeResult({ name, run, hidden = false }, { exit: outcome, artifacts: copied, missing_artifacts: missing }, { outPath, timeoutSeconds }) {
   const details = {
     exit_code: outcome.code,
     timed_out: outcome.timedOut,
