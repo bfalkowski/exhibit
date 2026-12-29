@@ -191,7 +191,7 @@ test('the policy takes condition-pairs bare or with when, and refuses another fi
   assert.deepEqual(parsePolicy(policy('condition-pairs: { when: [fix] }')).default.needs, [{ 'condition-pairs': { when: ['fix'] } }]);
   assert.throws(() => parsePolicy(policy('condition-pairs: { min: 1 }')), /condition-pairs/);
   assert.throws(() => parsePolicy(policy('condition-pairs: { when: [bug] }')), /when/);
-  assert.throws(() => parsePolicy(policy('conditions-pairs')), /The types are tests-before-after, failing-before, mutation, condition-pairs and probe/);
+  assert.throws(() => parsePolicy(policy('conditions-pairs')), /The types are tests-before-after, tests-kept, failing-before, mutation, condition-pairs and probe/);
 });
 
 test('condition-pairs with when is not needed on a change that is not of that kind', () => {
