@@ -28,16 +28,26 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * - `exhibits`: a Map from PR number to the PR's stored exhibit at its head commit (spec 8.2).
  * - `waitDays`: a PR merged less than this many days before the newest merge is not counted.
  * - `minConfidence`: an SZZ link of a fix that nobody labeled counts when it is this sure.
+ * - `bars`: the bar of each kind that has one in the policy, as { kind: { prs, wait_days,
+ *   later_fixed } }. The key `default` is the bar of the PRs that match no kind.
  *
  * A PR was "later fixed" when a person kept a link from a labeled defect to it, or when a fix PR
  * that nobody labeled has an SZZ link to it of `minConfidence` or more. "Any link" also counts a
  * weaker SZZ link, so it is the upper reading of the same question. A link that a person rejected
  * counts for neither, and neither does a deferral: review saw that defect.
+ *
+ * `bars` in the result has one row for each bar, by kind: { kind, bar, prs, later_fixed, met,
+ * short }. It counts the PRs of the kind with the verdict meets_policy that merged at least the
+ * bar's own `wait_days` before the newest merge, whatever `waitDays` is. The bar is met when there
+ * are at least `bar.prs` of them, and the high end of the 95% interval of their later-fixed rate
+ * is `bar.later_fixed` or less. `short` says in words what is short, and is empty when the bar is
+ * met. The scorecard only reports this. It changes no rung.
  */
-export function scorecard({ lines, labels = [], exhibits = new Map(), waitDays = DEFAULT_WAIT_DAYS, minConfidence = WEAK_HISTORY.strongConfidence }) {
+export function scorecard({ lines, labels = [], exhibits = new Map(), waitDays = DEFAULT_WAIT_DAYS, minConfidence = WEAK_HISTORY.strongConfidence, bars = {} }) {
   const outcomes = outcomesOf(lines, labels, minConfidence);
   const newest = lines.reduce((latest, line) => Math.max(latest, Date.parse(line.merged_at)), -Infinity);
-  const prs = [];
+  // Every PR with a stored exhibit, with its age. A bar has a wait of its own.
+  const stored = [];
   const left = { no_exhibit: 0, too_new: 0 };
   for (const line of [...lines].sort((a, b) => a.number - b.number)) {
     const exhibit = exhibits.get(line.number);
@@ -45,13 +55,12 @@ export function scorecard({ lines, labels = [], exhibits = new Map(), waitDays =
       left.no_exhibit += 1;
       continue;
     }
-    if (newest - Date.parse(line.merged_at) < waitDays * DAY_MS) {
-      left.too_new += 1;
-      continue;
-    }
+    const age = newest - Date.parse(line.merged_at);
+    if (age < waitDays * DAY_MS) left.too_new += 1;
     const outcome = outcomes.get(line.number) ?? { fixed: false, any: false, basis: null };
     const size = prSize(line);
-    prs.push({
+    stored.push({
+      age,
       number: line.number,
       verdict: exhibit.verdict,
       kinds: exhibit.classification.kinds.length > 0 ? [...exhibit.classification.kinds].sort() : ['default'],
@@ -60,6 +69,7 @@ export function scorecard({ lines, labels = [], exhibits = new Map(), waitDays =
       ...outcome
     });
   }
+  const prs = stored.filter((pr) => pr.age >= waitDays * DAY_MS);
 
   const verdicts = [...new Set(prs.map((pr) => pr.verdict))].sort();
   const sizes = SIZE_BUCKETS.map((bucket) => bucket.name);
@@ -81,6 +91,7 @@ export function scorecard({ lines, labels = [], exhibits = new Map(), waitDays =
     by_size_and_verdict: sizes.flatMap((size) => verdicts.map((verdict) => ({ size, verdict, ...count(prs.filter((pr) => pr.size === size && pr.verdict === verdict)) }))).filter((row) => row.prs > 0),
     by_kind_and_verdict: kinds.flatMap((kind) => verdicts.map((verdict) => ({ kind, verdict, ...count(prs.filter((pr) => pr.kinds.includes(kind) && pr.verdict === verdict)) }))).filter((row) => row.prs > 0),
     by_requirement: byRequirement(prs),
+    bars: Object.keys(bars).sort().map((kind) => barRow(kind, bars[kind], stored)),
     prs: prs.map(({ number, verdict, fixed, any, basis }) => ({ number, verdict, later_fixed: fixed, any_link: any, basis }))
   };
 }
@@ -113,6 +124,22 @@ function outcomesOf(lines, labels, minConfidence) {
     for (const link of line.szz.links) mark(link.pr, link.confidence >= minConfidence ? 'szz' : null);
   }
   return outcomes;
+}
+
+// One bar beside the PRs that count for it.
+function barRow(kind, bar, stored) {
+  const group = stored.filter((pr) => pr.kinds.includes(kind) && pr.verdict === 'meets_policy' && pr.age >= bar.wait_days * DAY_MS);
+  const laterFixed = share(group.filter((pr) => pr.fixed).length, group.length);
+  const short = [];
+  if (group.length < bar.prs) short.push(`it has ${group.length} of the ${bar.prs} PRs that the bar needs`);
+  if (laterFixed !== null && laterFixed.high > bar.later_fixed) short.push(`the high end of the interval is ${percent(laterFixed.high)}, above the ${percent(bar.later_fixed)} that the bar allows`);
+  return { kind, bar: { prs: bar.prs, wait_days: bar.wait_days, later_fixed: bar.later_fixed }, prs: group.length, later_fixed: laterFixed, met: short.length === 0, short };
+}
+
+// A share as a percent with one decimal when it is not whole, so 0.5% does not read as 1%.
+function percent(value) {
+  const rounded = Math.round(value * 1000) / 10;
+  return `${rounded}%`;
 }
 
 // { prs, later_fixed, any_link } for a group of PRs. Each share has its 95% interval, and is null

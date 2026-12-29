@@ -68,6 +68,7 @@ Exhibit decides what evidence a pull request needs, collects that evidence, chec
 | Skip | A PR's record of why it was not verified: the label `exhibit-skip` and a line in the PR body that starts with `Exhibit skip:` and gives a reason. In enforce mode, it lets a `needs_person` or an `inconclusive` PR through. It never changes the verdict, and it is always counted (sections 9.8 and 9.10). |
 | Blind sample | Merged PRs picked at random that a person reads without seeing the verdict first. |
 | Rung | One step on the trust ladder, for one kind of change. Only a person turns a rung on. |
+| Bar | What a person wrote in the policy that a kind of change must show before its rung goes up: a number of PRs, their age, and a limit on the later-fixed rate. The scorecard says whether it is met (section 9.15). |
 | Forge | The service that hosts the repo and its PRs, such as GitHub. |
 | Reply cache | The folder where Exhibit saves GitHub replies with their ETags, so a later run can get a 304 instead of a full reply (section 8.6). |
 
@@ -128,6 +129,7 @@ kinds:
     needs:
       - probe: { name: link-check, run: "npm run check-links" }
     merge_without_reading: allowed
+    bar: { prs: 50, wait_days: 30, later_fixed: 0.05 }
 default:
   risk: medium
   needs:
@@ -166,9 +168,10 @@ Rules:
   - The top-level keys are `version`, `settings`, `kinds`, `default`, `person_paths`, `size` and `equivalent_mutants`. Each one is optional, so an empty file is a valid policy. A key with nothing under it, such as `kinds:`, is the same as no key. Any other key is an error.
   - `version` must be 3, the only format this Exhibit reads.
   - `settings` may hold only `test_command` (text), `test_results` (text), `test_timeout_seconds` (a whole number from 1 to 86400, one day, section 9.3), `fix_signals` (a list of signals, section 9.1, with `not_pr:` signals for the PRs that are no fix), `feature_labels` (a list of one or more PR labels that mark a feature, section 9.1), `source_paths` (a list of globs on file paths that mark source code, section 9.1), `jira` (the Jira site for the `tracker:jira` signal, section 9.1), `mutation_budget_seconds` (a whole number, 1 or more), `mutation_per_line` and `mutation_limit` (each a whole number, 1 or more), `mutation_python` (text), `mutation_python_by_project` (a map from a Python project's folder, such as `apps/api` or `.` for the root, to text; section 9.5 gives the form of the folder), `mutation_setup` (text) and `mutation_test_files` (a list of one or more globs), which section 9.5 explains, `probe_timeout_seconds` (a whole number from 1 to 86400, one day, section 9.6), `storage` (`data-branch` or `local`), `data_branch` (a branch name that does not start with `-`) and `local_path` (text). The last three say where `exhibit publish` stores an exhibit (section 9.12).
-  - Each key under `kinds` names a kind. A kind must have `match` (a list of one or more globs), `risk` and `needs`. It may have `merge_without_reading` and `source` (a list of defect IDs). It may have no other field.
+  - Each key under `kinds` names a kind. A kind must have `match` (a list of one or more globs), `risk` and `needs`. It may have `merge_without_reading`, `source` (a list of defect IDs) and `bar`. It may have no other field.
   - `jira` must have `site`: the Jira site's address, starting with `https://`, such as `https://acme.atlassian.net`. Exhibit sends the Jira token to it, so an address that starts with `http://` is refused. It may have `issue_types` (a list of one or more issue type names that count as a bug, `[Bug]` when left out; a list replaces the default), `found_field` (the Jira field that says where a bug was found, such as `customfield_10042`) and `escaped_values` (a list of the values of that field that mean the bug got out to users, such as `[Production]`). `found_field` and `escaped_values` go together: one without the other is an error. It may have no other field. The token is never in this file: it comes from the env (section 9.1). `tracker:jira` in `fix_signals` with no `jira` is an error.
-  - `default` must have `risk` and `needs`. It may have `merge_without_reading` and `source`, and no other field.
+  - `default` must have `risk` and `needs`. It may have `merge_without_reading`, `source` and `bar`, and no other field.
+  - `bar` is the bar that a person wrote for the kind, for the scorecard (section 9.15). It must have `prs` (a whole number of 1 or more), `wait_days` (a whole number of 0 or more) and `later_fixed` (a share from 0 to 1, so 5% is 0.05), and no other field. `exhibit check` does not read it.
   - `risk` must be `low`, `medium` or `high`. `merge_without_reading` must be `never` or `allowed`.
   - `needs` is a list of evidence items, and it may be empty. An item is a bare name (`tests-before-after`, `tests-kept`, `failing-before` or `condition-pairs`), or a mapping with one key: the item type, with its fields. `- failing-before:` with nothing after the colon is the same as the bare name.
   - `failing-before` may have `when`: a list of `fix` and `feature`. So may `condition-pairs`.
@@ -1039,6 +1042,16 @@ The report gives the share of PRs that were later fixed, with its count and its 
 The first line says whether the verdict separates the PRs. It does when the whole 95% interval of the `needs_person` rate lies above the whole interval of the `meets_policy` rate. This is a strict test, so with few PRs the answer is "does not separate", which means "not shown yet". The report says the same for size, with the largest and the smallest size that have PRs.
 
 `--json` gives the same numbers, and one line for each counted PR with its verdict and whether it was later fixed.
+
+**The bar of a kind.** Without a written bar, each rung is the person's judgment on the day. So a kind in the policy, and `default`, can state a bar (section 8.1), and the scorecard says whether it is met.
+
+- `bar: { prs: 50, wait_days: 30, later_fixed: 0.05 }` reads: at least 50 PRs, each merged at least 30 days before the newest merge in the history, and a later-fixed rate whose 95% interval ends at 5% or under.
+- The scorecard counts for the bar the PRs of that kind whose stored verdict is `meets_policy`, and that are old enough for the bar's own `wait_days`. `--wait` does not change this count. A PR with two kinds counts for each. The bar of `default` counts the PRs that match no kind.
+- The bar is met when the count is `prs` or more, and the high end of the interval of the later-fixed rate is `later_fixed` or less. The high end, not the rate: 0 later fixes in 10 PRs has a high end of 31%, so a few clean PRs do not meet a bar.
+- An example with small numbers. 40 PRs, none later fixed: the interval is 0% to 8.8%. A bar of 10% is met. A bar of 5% is not, and the report says "the high end of the interval is 8.8%, above the 5% that the bar allows". With 3 of the 40 later fixed, the high end is 20.4%.
+- The report has a section "The bar of each kind", with one row for each bar: the bar, the count, the rate, and "yes" or what is short. The command prints one line, such as `Bars met: 1 of 2. Met: docs. Not met: relay-core (it has 12 of the 50 PRs that the bar needs).` `--json` has the same rows under `bars`. With no bar in the policy, there is no section and no line.
+- The exit code does not depend on a bar. Exhibit only reports whether a bar is met. It never changes a rung, and it never reads `bar` in `exhibit check`. A person decides the rung (section 9.10).
+- The policy that states the bar is the file on disk where the command runs. A change to it is a change to `evidence.yml`, so it needs a person (section 15).
 
 ### 9.16 Tests kept
 

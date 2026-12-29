@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,4 +96,47 @@ test('exhibit scorecard with no stored exhibit counts nothing and says so, and a
   const unknown = exhibit(cwd, ['scorecard', '--from', '2026-01-01']);
   assert.equal(unknown.status, 2);
   assert.match(unknown.stderr, /^exhibit: Unknown option '--from'.*Usage: exhibit scorecard \[--wait DAYS\] \[--json\]\n$/);
+});
+
+test('exhibit scorecard says whether each bar in the policy is met, and says nothing about bars when the policy has none', (t) => {
+  const cwd = newFolder(t);
+  assert.equal(exhibit(cwd, ['history', '--repo', 'acme/widgets']).status, 0);
+  const lines = read(cwd, '.exhibit/history.jsonl').trim().split('\n').map((line) => JSON.parse(line));
+  storeExhibits(cwd, lines, (line) => (line.number % 2 === 0 ? 'meets_policy' : 'needs_person'));
+  const even = lines.filter((line) => line.number % 2 === 0).length;
+  assert.ok(even > 0 && even < 50);
+
+  // No policy file, so no bar.
+  const none = exhibit(cwd, ['scorecard', '--wait', '0']);
+  assert.equal(none.status, 0, none.stderr);
+  assert.doesNotMatch(none.stdout, /Bars met/);
+  assert.doesNotMatch(read(cwd, '.exhibit/scorecard.md'), /bar of each kind/);
+
+  // The stored exhibits match no kind, so they count for the bar of default.
+  writeFileSync(join(cwd, 'evidence.yml'), [
+    'version: 3',
+    'kinds:',
+    '  docs:',
+    '    match: ["docs/**"]',
+    '    risk: low',
+    '    needs: []',
+    '    bar: { prs: 50, wait_days: 30, later_fixed: 0.05 }',
+    'default:',
+    '  risk: medium',
+    '  needs: [tests-before-after]',
+    `  bar: { prs: ${even}, wait_days: 0, later_fixed: 1 }`,
+    ''
+  ].join('\n'));
+  const run = exhibit(cwd, ['scorecard', '--wait', '0']);
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /\nBars met: 1 of 2\. Met: default\. Not met: docs \(it has 0 of the 50 PRs that the bar needs\)\.\nWrote the report to /);
+  assert.match(read(cwd, '.exhibit/scorecard.md'), new RegExp(`\\n\\| default \\| ${even} PRs?, 0 days, at most 100% \\| ${even} \\| .* \\| yes \\|\\n`));
+  const json = JSON.parse(exhibit(cwd, ['scorecard', '--wait', '0', '--json']).stdout);
+  assert.deepEqual(json.bars.map((row) => [row.kind, row.prs, row.met]), [['default', even, true], ['docs', 0, false]]);
+
+  // One PR more than there are: the bar is not met, and the exit code is still 0.
+  writeFileSync(join(cwd, 'evidence.yml'), `version: 3\ndefault:\n  risk: medium\n  needs: []\n  bar: { prs: ${even + 1}, wait_days: 0, later_fixed: 1 }\n`);
+  const short = exhibit(cwd, ['scorecard', '--wait', '0']);
+  assert.equal(short.status, 0, short.stderr);
+  assert.match(short.stdout, new RegExp(`\\nBars met: 0 of 1\\. Not met: default \\(it has ${even} of the ${even + 1} PRs that the bar needs\\)\\.\\n`));
 });

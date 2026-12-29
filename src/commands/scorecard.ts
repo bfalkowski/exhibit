@@ -3,7 +3,7 @@ import { checkExhibit } from '../exhibit-schema.ts';
 import { readPolicy } from '../policy.ts';
 import { SCORECARD_REPORT } from '../report.ts';
 import { DEFAULT_WAIT_DAYS, scorecard } from '../scorecard.ts';
-import { buildScorecardReport, countedText, headline } from '../scorecard-report.ts';
+import { barsText, buildScorecardReport, countedText, headline } from '../scorecard-report.ts';
 import { readStoredExhibits } from '../storage.ts';
 import { ToolError } from '../tool-error.ts';
 import { writeTogether } from '../write-together.ts';
@@ -25,14 +25,23 @@ export async function scorecardCommand(argv, { cwd, stdout, stderr }) {
   const stored = await readStoredExhibits(cwd, policy.settings, heads, { check: checkExhibit as () => string[] });
   for (const path of stored.bad) stderr.write(`exhibit: warning: ${path} is not a valid exhibit, so the scorecard leaves that PR out.\n`);
 
-  const result = scorecard({ lines, labels, exhibits: stored.exhibits, waitDays: options.waitDays });
+  const result = scorecard({ lines, labels, exhibits: stored.exhibits, waitDays: options.waitDays, bars: barsOf(policy) });
   const report = buildScorecardReport(result, { repo: repoOf(lines) });
   await writeTogether(cwd, [[SCORECARD_REPORT.markdown, report.markdown], [SCORECARD_REPORT.html, report.html]]);
   if (options.json) {
     stdout.write(JSON.stringify({ ...result, labels: labels.length > 0 ? 'read' : 'none', report: SCORECARD_REPORT }) + '\n');
     return;
   }
-  stdout.write([headline(result), countedText(result), `Wrote the report to ${SCORECARD_REPORT.markdown} and ${SCORECARD_REPORT.html}.`].join('\n') + '\n');
+  stdout.write([headline(result), countedText(result), ...(barsText(result) === null ? [] : [barsText(result)]), `Wrote the report to ${SCORECARD_REPORT.markdown} and ${SCORECARD_REPORT.html}.`].join('\n') + '\n');
+}
+
+// The bar of each kind that has one in the policy (spec 9.15). `default` is the bar of the PRs
+// that match no kind.
+function barsOf(policy) {
+  const bars: Record<string, object> = {};
+  for (const [kind, rule] of Object.entries(policy.kinds ?? {})) if ((rule as { bar?: object })?.bar) bars[kind] = (rule as { bar?: object }).bar;
+  if (policy.default?.bar) bars.default = policy.default.bar;
+  return bars;
 }
 
 function parseOptions(argv) {

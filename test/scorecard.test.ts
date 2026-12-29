@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scorecard } from '../src/scorecard.ts';
-import { buildScorecardReport, headline } from '../src/scorecard-report.ts';
+import { barsText, buildScorecardReport, headline } from '../src/scorecard-report.ts';
 
 // The scorecard (spec 9.15): the stored verdict of each PR beside whether a later fix was traced
 // back to it.
@@ -159,4 +159,77 @@ test('an inconclusive verdict has a row of its own, and is not in the needs_pers
   // PR 3 was later fixed too, but it does not count for needs_person.
   assert.deepEqual([row('needs_person').prs, row('needs_person').later_fixed.k], [1, 1]);
   assert.deepEqual([row('meets_policy').prs, row('meets_policy').later_fixed.k], [1, 0]);
+});
+
+// The bar of a kind (spec 9.15): the PRs of the kind with meets_policy, old enough for the bar.
+const BAR = { prs: 40, wait_days: 1, later_fixed: 0.1 };
+const numbers = (from, count) => Array.from({ length: count }, (unused, index) => from + index);
+const manyWith = (list, verdict, kinds) => list.map((number) => [number, exhibit(verdict, { kinds })] as const);
+
+test('a bar is met with enough clean PRs, and not met with too few or with an upper bound above the bar', () => {
+  const clean = numbers(1, 40);
+  const lines = [...clean.map((number) => pr(number)), LAST];
+  const exhibits = new Map(manyWith(clean, 'meets_policy', ['docs']));
+  const [row] = scorecard({ lines, exhibits, bars: { docs: BAR } }).bars;
+  // 0 of 40 later fixed: the high end of the 95% interval is 8.8%, under the 10% of the bar.
+  assert.deepEqual({ ...row, later_fixed: [row.later_fixed.k, row.later_fixed.n, Math.round(row.later_fixed.high * 1000)] },
+    { kind: 'docs', bar: BAR, prs: 40, later_fixed: [0, 40, 88], met: true, short: [] });
+
+  // The same PRs against a bar of 5%: the upper bound is above it.
+  const strict = scorecard({ lines, exhibits, bars: { docs: { ...BAR, later_fixed: 0.05 } } }).bars[0];
+  assert.deepEqual([strict.met, strict.short], [false, ['the high end of the interval is 8.8%, above the 5% that the bar allows']]);
+
+  // One PR short of the count.
+  const fewer = scorecard({ lines, exhibits, bars: { docs: { ...BAR, prs: 41 } } }).bars[0];
+  assert.deepEqual([fewer.met, fewer.short], [false, ['it has 40 of the 41 PRs that the bar needs']]);
+
+  // Three of the 40 were later fixed: 3 of 40 has a high end of 20.4%.
+  const fixed = scorecard({ lines: [...lines.slice(0, -1), pr(500, { fixes: [[1, 0.9], [2, 0.9], [3, 0.9]] }), LAST], exhibits, bars: { docs: BAR } }).bars[0];
+  assert.deepEqual([fixed.met, fixed.later_fixed.k, fixed.short], [false, 3, ['the high end of the interval is 20.4%, above the 10% that the bar allows']]);
+
+  // Both can be short at once, and a kind with no PR is not met.
+  const both = scorecard({ lines: [pr(1), pr(2), pr(500, { fixes: [[1, 0.9]] }), LAST], exhibits, bars: { docs: BAR, other: BAR } }).bars;
+  assert.deepEqual(both.map((each) => [each.kind, each.met, each.prs, each.short.length]), [['docs', false, 2, 2], ['other', false, 0, 1]]);
+  assert.equal(both[1].later_fixed, null);
+});
+
+test('a bar counts only meets_policy PRs of its kind, default counts the PRs of no kind, and the bar has a wait of its own', () => {
+  const lines = [...numbers(1, 12).map((number) => pr(number)), ...numbers(20, 3).map((number) => pr(number, { merged: day(25) })), LAST];
+  const exhibits = new Map([
+    ...manyWith(numbers(1, 4), 'meets_policy', ['docs']),
+    ...manyWith(numbers(5, 2), 'needs_person', ['docs']),
+    ...manyWith(numbers(7, 3), 'meets_policy', ['code']),
+    ...manyWith(numbers(10, 1), 'meets_policy', ['code', 'docs']),
+    ...manyWith(numbers(11, 2), 'meets_policy', []),
+    // Merged 6 days before the newest merge.
+    ...manyWith(numbers(20, 3), 'meets_policy', ['docs'])
+  ]);
+  const bar = (waitDays) => ({ prs: 1, wait_days: waitDays, later_fixed: 1 });
+  const rows = (waitDays, more = {}) => Object.fromEntries(scorecard({ lines, exhibits, bars: { docs: bar(waitDays), code: bar(waitDays), default: bar(waitDays) }, ...more }).bars.map((row) => [row.kind, row.prs]));
+  // docs: PRs 1 to 4 and PR 10, not the two with needs_person. A PR of two kinds counts for both.
+  assert.deepEqual(rows(10), { code: 4, default: 2, docs: 5 });
+  // With a wait of 5 days, the three newer docs PRs count too.
+  assert.deepEqual(rows(5), { code: 4, default: 2, docs: 8 });
+  // The command's own wait changes the tables, and not what a bar counts.
+  assert.deepEqual(rows(5, { waitDays: 40 }), { code: 4, default: 2, docs: 8 });
+  assert.equal(scorecard({ lines, exhibits, bars: { docs: bar(5) }, waitDays: 40 }).counted, 0);
+  assert.deepEqual(scorecard({ lines, exhibits, waitDays: 10 }).left_out, { no_exhibit: 1, too_new: 3 });
+});
+
+test('the report has the bars only when the policy has one, and says that a person decides', () => {
+  const clean = numbers(1, 40);
+  const lines = [...clean.map((number) => pr(number)), LAST];
+  const exhibits = new Map(manyWith(clean, 'meets_policy', ['docs']));
+  const none = scorecard({ lines, exhibits, waitDays: 1 });
+  assert.deepEqual(none.bars, []);
+  assert.equal(barsText(none), null);
+  assert.doesNotMatch(buildScorecardReport(none, { repo: 'acme/widgets' }).markdown, /bar of each kind/);
+
+  const result = scorecard({ lines, exhibits, waitDays: 1, bars: { docs: BAR, code: { prs: 20, wait_days: 30, later_fixed: 0.02 } } });
+  assert.equal(barsText(result), 'Bars met: 1 of 2. Met: docs. Not met: code (it has 0 of the 20 PRs that the bar needs).');
+  const { markdown } = buildScorecardReport(result, { repo: 'acme/widgets' });
+  assert.match(markdown, /\n## The bar of each kind\n\nA person wrote each bar in the policy\..* Exhibit only reports this\. A person decides the rung\.\n/);
+  assert.match(markdown, /\n\| Kind \| Bar \| PRs \| Later fixed \| Met \|\n/);
+  assert.match(markdown, /\n\| code \| 20 PRs, 30 days, at most 2% \| 0 \| none \| no: it has 0 of the 20 PRs that the bar needs \|\n/);
+  assert.match(markdown, /\n\| docs \| 40 PRs, 1 day, at most 10% \| 40 \| 0 of 40, 0% \(0% to 9%\) \| yes \|\n/);
 });

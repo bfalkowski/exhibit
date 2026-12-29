@@ -249,3 +249,14 @@ test('a changed path that person_paths matches is listed, and stops merge withou
   // A policy with no person_paths names none.
   assert.deepEqual(sized({ 'src/auth/token.ts': 1 }, { ...SIZED, person_paths: undefined }).classification.person_paths, []);
 });
+
+test('a bar in a kind or in default changes nothing in the classification or the requirements', () => {
+  const bar = { prs: 50, wait_days: 30, later_fixed: 0.05 };
+  const withBars = { ...POLICY, kinds: Object.fromEntries(Object.entries(POLICY.kinds).map(([name, rule]) => [name, { ...(rule as object), bar }])), default: { ...POLICY.default, bar } };
+  for (const files of [['docs/manual/install.md'], ['relay/supervisor.js'], ['src/app.js']]) {
+    assert.deepEqual(classifyChange(withBars, files, NOT_FIX), classifyChange(POLICY, files, NOT_FIX));
+  }
+  // The classifier does read the fields of a kind: another risk does change the result.
+  const riskier = { ...POLICY, default: { ...POLICY.default, risk: 'high' } };
+  assert.notDeepEqual(classifyChange(riskier, ['src/app.js'], NOT_FIX), classifyChange(POLICY, ['src/app.js'], NOT_FIX));
+});
