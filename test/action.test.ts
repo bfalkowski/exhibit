@@ -50,13 +50,21 @@ test('each input reaches the run step only as an env variable, never pasted into
   for (const step of action.runs.steps) assert.doesNotMatch(step.run ?? '', /\$\{\{/, step.name);
 });
 
-test('no step decides anything: the steps are install, run, summary and upload, and each condition is only the command', () => {
-  assert.deepEqual(action.runs.steps.map((step) => step.name), ['Install Exhibit', 'Run exhibit ${{ inputs.command }}', 'Show the summary', 'Upload the exhibit']);
+test('no step decides anything: the steps are install, run, the two uploads and the summary, and each condition is only the command', () => {
+  assert.deepEqual(action.runs.steps.map((step) => step.name), ['Install Exhibit', 'Run exhibit ${{ inputs.command }}', 'Upload the raw results', 'Show the summary', 'Upload the exhibit']);
   assert.equal(action.runs.steps[0].run, 'bun install --frozen-lockfile --production --ignore-scripts');
   assert.equal(summaryStep.run, 'cat .exhibit/summary.md >> "$GITHUB_STEP_SUMMARY"');
   const conditions = action.runs.steps.map((step) => step.if ?? null);
-  assert.deepEqual(conditions, [null, null, "${{ !cancelled() && inputs.command == 'check' }}", "${{ !cancelled() && inputs.command == 'check' }}"]);
-  const upload = action.runs.steps[3];
+  // collect gives no verdict, so it has no summary and no exhibit. check and judge have both.
+  const withVerdict = "${{ !cancelled() && (inputs.command == 'check' || inputs.command == 'judge') }}";
+  assert.deepEqual(conditions, [null, null, "${{ !cancelled() && inputs.command == 'collect' }}", withVerdict, withVerdict]);
+  const raw = action.runs.steps[2];
+  assert.equal(raw.uses, 'actions/upload-artifact@v6');
+  assert.equal(raw.with.name, 'exhibit-raw');
+  assert.equal(raw.with['include-hidden-files'], true);
+  // The three folders share the parent .exhibit, so a download to .exhibit puts each one back.
+  assert.deepEqual(raw.with.path.trim().split('\n'), ['.exhibit/raw/', '.exhibit/probes/', '.exhibit/tests/']);
+  const upload = action.runs.steps[4];
   // v6 is the first major that runs on Node 24. The .exhibit folder is hidden, so without
   // include-hidden-files the artifact would be empty.
   assert.equal(upload.uses, 'actions/upload-artifact@v6');
@@ -121,6 +129,17 @@ test('check maps policy to --policy and enforce false to --shadow, with the PR f
   assert.deepEqual(map({ comment: 'true', 'data-branch': 'store' }).argv, [bin, 'check', '--pr', '7', '--repo', 'owner/name', '--shadow']);
 });
 
+test('collect and judge map policy and enforce as check does, and take no flag of publish', (t) => {
+  const map = stubBun(t);
+  for (const command of ['collect', 'judge']) {
+    assert.deepEqual(map({ command }).argv, [bin, command, '--pr', '7', '--repo', 'owner/name', '--shadow']);
+    assert.deepEqual(map({ command, enforce: 'true', policy: 'ci/policy.yml' }).argv, [bin, command, '--pr', '7', '--repo', 'owner/name', '--policy', 'ci/policy.yml']);
+    assert.deepEqual(map({ command, comment: 'true', 'data-branch': 'store' }).argv, [bin, command, '--pr', '7', '--repo', 'owner/name', '--shadow']);
+  }
+  // A command that is near one of them is refused, and runs nothing.
+  assert.equal(map({ command: 'judges' }).run.status, 2);
+});
+
 test('publish maps data-branch, comment and enforce to their flags, each on its own', (t) => {
   const map = stubBun(t);
   // --pr and --repo let publish post the error on the PR when the check wrote no evidence.json.
@@ -143,7 +162,7 @@ test('the step exits with the exit code of the CLI', (t) => {
 test('a bad command, comment or enforce fails the step with exit 2 and runs nothing', (t) => {
   const map = stubBun(t);
   for (const [inputs, message] of [
-    [{ command: 'trace' }, 'The input command must be check or publish, not "trace".'],
+    [{ command: 'trace' }, 'The input command must be check, collect, judge or publish, not "trace".'],
     [{ enforce: 'yes' }, 'The input enforce must be true or false, not "yes".'],
     [{ command: 'publish', comment: 'True' }, 'The input comment must be true or false, not "True".']
   ]) {

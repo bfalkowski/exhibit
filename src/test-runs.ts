@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -106,13 +106,17 @@ export function baseErrorDetails(error) {
 // `baseTimedOut` is the TimedOut of the base. Otherwise `baseTimedOut` is null. A head run past
 // the time limit is a head that cannot give results.
 // It throws a TestRunError when the settings are wrong, or when the head cannot give results.
-export async function runTestsOnBaseAndHead({ cwd, base, head, settings = {}, env = process.env }) {
+//
+// `raw` splits the work into two steps (spec 9.17). With { mode: 'record', dir }, each run of the
+// command also leaves its JUnit file and its exit code in `dir`. With { mode: 'replay', dir }, no
+// command runs and no worktree is made: each run is read from `dir`, and judged in the same way.
+export async function runTestsOnBaseAndHead({ cwd, base, head, settings = {}, env = process.env, raw = null }) {
   const { command, results, timeoutSeconds } = checkSettings(settings);
   let baseTests = null;
   let baseError = null;
   let baseTimedOut = null;
   try {
-    baseTests = await runSide({ cwd, sha: base, side: 'base', command, results, timeoutSeconds, env, mayHang: true });
+    baseTests = await runSide({ cwd, sha: base, side: 'base', command, results, timeoutSeconds, env, mayHang: true, raw });
     if (baseTests instanceof TimedOut) {
       baseTimedOut = baseTests;
       baseTests = baseTimedOut.tests;
@@ -122,7 +126,7 @@ export async function runTestsOnBaseAndHead({ cwd, base, head, settings = {}, en
     baseError = error;
   }
   try {
-    const headTests = await runSide({ cwd, sha: head, side: 'head', command, results, timeoutSeconds, env });
+    const headTests = await runSide({ cwd, sha: head, side: 'head', command, results, timeoutSeconds, env, raw });
     return { base: baseTests, head: headTests, baseError, baseTimedOut };
   } catch (error) {
     if (error instanceof TestRunError && baseError) error.baseError = baseError;
@@ -140,9 +144,10 @@ export async function runTestsOnBaseAndHead({ cwd, base, head, settings = {}, en
 // give results for any other reason, and when only one run stops that way, or the two runs that
 // stop give different results: the run is then flaky. Its logs are
 // base-pr-tests-first.log and base-pr-tests-again.log.
-export async function runTestsOnBaseWithPrTests({ cwd, base, head, paths, settings = {}, env = process.env }) {
+// `raw` is as for runTestsOnBaseAndHead. Its `name` names the runs in the raw folder.
+export async function runTestsOnBaseWithPrTests({ cwd, base, head, paths, settings = {}, env = process.env, raw = null }) {
   const { command, results, timeoutSeconds } = checkSettings(settings);
-  return runSide({ cwd, sha: base, side: 'base with the PR\'s test files', tag: 'base-pr-tests', command, results, timeoutSeconds, env, mayHang: true, overlay: { sha: head, paths } });
+  return runSide({ cwd, sha: base, side: 'base with the PR\'s test files', tag: 'base-pr-tests', command, results, timeoutSeconds, env, mayHang: true, overlay: { sha: head, paths }, raw });
 }
 
 function checkSettings(settings) {
@@ -164,10 +169,16 @@ function checkSettings(settings) {
 }
 
 // One side: a Map, or with `overlay` a NothingLoaded, or with `mayHang` a TimedOut.
-async function runSide({ cwd, sha, side, tag = side, command, results, timeoutSeconds, env, overlay, mayHang = false }) {
+async function runSide({ cwd, sha, side, tag = side, command, results, timeoutSeconds, env, overlay, mayHang = false, raw = null }) {
   const logs = join(cwd, TESTS_DIR);
-  await mkdir(logs, { recursive: true });
   const log = (run) => ({ file: join(logs, `${tag}-${run}.log`), shown: `${TESTS_DIR}/${tag}-${run}.log` });
+  // The name of each run in the raw folder: base-first, head-again and so on.
+  const rawName = (run) => `${raw.name ?? tag}-${run}`;
+  if (raw?.mode === 'replay') {
+    const once = (run) => replayOnce({ dir: raw.dir, name: rawName(run), side, command, results, timeoutSeconds, log: log(run), mayNotLoad: Boolean(overlay), mayHang });
+    return twoRuns(once, { command, side, log });
+  }
+  await mkdir(logs, { recursive: true });
   const folder = await mkdtemp(join(tmpdir(), `exhibit-${tag}-`));
   try {
     try {
@@ -179,22 +190,28 @@ async function runSide({ cwd, sha, side, tag = side, command, results, timeoutSe
     if (overlay) await putFiles(folder, overlay);
     const roots = [folder, await realpath(folder)];
     // Only the run with the PR's test files can give back a NothingLoaded.
-    const once = (run) => runOnce({ folder, roots, side, command, results, timeoutSeconds, env, log: log(run), mayNotLoad: Boolean(overlay), mayHang });
-    const first = await once('first');
-    // A run past the time limit counts as a failing run, so the command runs once more.
-    if (first instanceof Map && ![...first.values()].includes('failed')) return first;
-    const second = await once('again');
-    if (first instanceof NothingLoaded || second instanceof NothingLoaded) {
-      // A run that stops counts only when the other run stops the same way, with the same results.
-      if (first instanceof NothingLoaded && second instanceof NothingLoaded && sameTests(first.tests, second.tests)) return first;
-      const words = `on its first run ${runWords(first)}, and on its second run ${runWords(second)}`;
-      throw new TestRunError('error', `the two runs of the test command on the ${side} differ, so it is flaky: ${words}`,
-        `The two runs of the test command "${command}" on the ${side} differ: ${words}. So Exhibit cannot tell whether the PR's tests load on the base. Read the output in ${log('first').shown} and ${log('again').shown} to see why the runs differ.`);
-    }
-    return settle(first, second);
+    const once = (run) => runOnce({ folder, roots, side, command, results, timeoutSeconds, env, log: log(run), mayNotLoad: Boolean(overlay), mayHang, keep: raw ? { dir: raw.dir, name: rawName(run) } : null });
+    return await twoRuns(once, { command, side, log });
   } finally {
     await removeWorktree(cwd, folder);
   }
+}
+
+// The first run of one side, and a second run when the first has a failing test. `once(run)`
+// gives one run, from the command or from the raw folder.
+async function twoRuns(once, { command, side, log }) {
+  const first = await once('first');
+  // A run past the time limit counts as a failing run, so the command runs once more.
+  if (first instanceof Map && ![...first.values()].includes('failed')) return first;
+  const second = await once('again');
+  if (first instanceof NothingLoaded || second instanceof NothingLoaded) {
+    // A run that stops counts only when the other run stops the same way, with the same results.
+    if (first instanceof NothingLoaded && second instanceof NothingLoaded && sameTests(first.tests, second.tests)) return first;
+    const words = `on its first run ${runWords(first)}, and on its second run ${runWords(second)}`;
+    throw new TestRunError('error', `the two runs of the test command on the ${side} differ, so it is flaky: ${words}`,
+      `The two runs of the test command "${command}" on the ${side} differ: ${words}. So Exhibit cannot tell whether the PR's tests load on the base. Read the output in ${log('first').shown} and ${log('again').shown} to see why the runs differ.`);
+  }
+  return settle(first, second);
 }
 
 // Makes each path in the worktree `folder` what it is at the commit `sha`: git checks out the
@@ -217,11 +234,60 @@ export async function putFiles(folder, { sha, paths }) {
 // and each how_to_fix names it as `log.shown`. With `mayNotLoad`, a command that fails and writes
 // no JUnit file, or a file that names no failing test, gives back a NothingLoaded, not an error.
 // With `mayHang`, a run past the time limit gives back a TimedOut, not an error.
-async function runOnce({ folder, roots, side, command, results, timeoutSeconds, env, log, mayNotLoad = false, mayHang = false }) {
+// With `keep`, the run also leaves its raw results in the raw folder (keepRaw).
+async function runOnce({ folder, roots, side, command, results, timeoutSeconds, env, log, mayNotLoad = false, mayHang = false, keep = null }) {
   const file = resolve(folder, results);
   await rm(file, { force: true });
   await mkdir(dirname(file), { recursive: true });
   const exit = await shell(command, folder, env, timeoutSeconds, log.file);
+  if (keep) await keepRaw(keep, { exit, roots }, file);
+  return readRun({ file, roots, exit, side, command, results, timeoutSeconds, log, mayNotLoad, mayHang });
+}
+
+// The folder in the raw folder for the runs of the test command (spec 9.17).
+export const RAW_TESTS = 'tests';
+
+// Keeps one run of the test command for the judging step: NAME.xml is the JUnit file as the
+// command wrote it, when it wrote one, and NAME.json holds how the command ended and the folders
+// that the test file names start with.
+async function keepRaw({ dir, name }, { exit, roots }, file) {
+  const folder = join(dir, RAW_TESTS);
+  await mkdir(folder, { recursive: true });
+  await rm(join(folder, `${name}.xml`), { force: true });
+  try {
+    await copyFile(file, join(folder, `${name}.xml`));
+  } catch (error) {
+    // No JUnit file, or a folder in its place: the judging step then sees no file.
+    if (!['ENOENT', 'EISDIR', 'ENOTSUP'].includes(error.code)) throw error;
+  }
+  await writeFile(join(folder, `${name}.json`), JSON.stringify({ exit: { code: exit.code, signal: exit.signal ?? null, timedOut: exit.timedOut === true }, roots }, null, 2) + '\n');
+}
+
+// One run of the test command, read from the raw folder that keepRaw wrote. No command runs.
+async function replayOnce({ dir, name, side, command, results, timeoutSeconds, log, mayNotLoad, mayHang }) {
+  const shown = `${RAW_TESTS}/${name}.json`;
+  const again = 'Run exhibit collect again on the same commits, and give its folder to exhibit judge.';
+  let record;
+  try {
+    record = JSON.parse(await readFile(join(dir, RAW_TESTS, `${name}.json`), 'utf8'));
+  } catch (error) {
+    const why = error.code === 'ENOENT' ? 'is not there' : `cannot be read: ${error.message}`;
+    throw new TestRunError('error', `the collected results have no run of the test command on the ${side}: ${shown} ${why}`,
+      `Exhibit judges from collected results, and they have no run of the test command on the ${side}: ${shown} ${why}. ${again}`);
+  }
+  const exit = record?.exit;
+  const fits = exit !== null && typeof exit === 'object' && (exit.code === null || Number.isInteger(exit.code)) && typeof exit.timedOut === 'boolean'
+    && Array.isArray(record.roots) && record.roots.every((root) => typeof root === 'string');
+  if (!fits) {
+    throw new TestRunError('error', `${shown} in the collected results is not a run record`,
+      `${shown} in the collected results does not say how the test command ended on the ${side}, so Exhibit cannot judge it. ${again}`);
+  }
+  return readRun({ file: join(dir, RAW_TESTS, `${name}.xml`), roots: record.roots, exit: { code: exit.code, signal: exit.signal ?? null, timedOut: exit.timedOut }, side, command, results, timeoutSeconds, log, mayNotLoad, mayHang });
+}
+
+// What one run of the test command says: `exit` is how the command ended, and `file` is its JUnit
+// file. Both steps use it, so a run is judged the same way from the command and from raw results.
+async function readRun({ file, roots, exit, side, command, results, timeoutSeconds, log, mayNotLoad, mayHang }) {
   const read = `Read its output in ${log.shown}`;
 
   if (exit.timedOut && mayHang) {
