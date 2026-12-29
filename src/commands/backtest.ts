@@ -173,7 +173,7 @@ function rerunLine(counts, info) {
   return `Rerun in ${info.seconds} s: ${parts.join(', ')}. The logs are in ${info.logs}.`;
 }
 
-async function readHistory(cwd) {
+export async function readHistory(cwd) {
   let text;
   try {
     text = await readFile(join(cwd, HISTORY), 'utf8');
@@ -186,7 +186,7 @@ async function readHistory(cwd) {
 
 // The labels are optional: with no file, no defect has a kept link yet. A file that is there must
 // be valid, because the counts rest on it.
-async function readLabels(cwd) {
+export async function readLabels(cwd) {
   let text;
   try {
     text = await readFile(join(cwd, LABELS), 'utf8');
@@ -198,7 +198,7 @@ async function readLabels(cwd) {
 }
 
 // owner/name from the first line's web page, such as https://github.com/owner/name/pull/4.
-function repoOf(lines) {
+export function repoOf(lines) {
   const match = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/\d+$/.exec(lines[0]?.url ?? '');
   return match ? match[1] : 'this repo';
 }

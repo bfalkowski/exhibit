@@ -12,9 +12,11 @@ const RISKS = ['low', 'medium', 'high'];
 // - classification.risk: the highest risk among them, or default's risk when none matches.
 // - classification.fix, fix_signal: from the fix signals, or from `fixed` when the caller has
 //   classified the PR already, as classifyWithTracker does with the tracker (spec 9.1).
-// - classification.feature: a `feature` label, or an added path that matches a glob in
-//   settings.source_paths (spec 9.1). feature_signal says which: label:feature, or added: and the
-//   first such path, as in added:src/cache.js, or null when the change is no feature.
+// - classification.feature: a feature label, or an added path that matches a glob in
+//   settings.source_paths (spec 9.1). The feature labels are settings.feature_labels, or the one
+//   label `feature` when the policy names none. feature_signal says which: label: and the
+//   policy's name for the label, as in label:feature, or added: and the first such path, as in
+//   added:src/cache.js, or null when the change is no feature.
 // - classification.merge_without_reading: `allowed` only when every matched kind says `allowed`.
 // - classification.used_default: no kind matched, so default's rules apply. has_default says
 //   whether the policy has a default at all. Without one, the risk is high and nothing is needed,
@@ -28,7 +30,7 @@ const RISKS = ['low', 'medium', 'high'];
 export function classifyChange(policy, files, pr, policyPath = 'evidence.yml', added = [], fixed = classifyFix(pr, policy.settings.fix_signals)) {
   const { fix, fix_signal: fixSignal } = fixed;
   const sourcePaths = policy.settings.source_paths ?? [];
-  const featureSignal = featureSignalOf(pr.labels, added, sourcePaths);
+  const featureSignal = featureSignalOf(pr.labels, added, sourcePaths, policy.settings.feature_labels ?? DEFAULT_FEATURE_LABELS);
   const feature = featureSignal !== null;
 
   const matched = matchKinds(policy.kinds, files);
@@ -92,10 +94,16 @@ function toRequirement(need) {
   return { type, params, author };
 }
 
-// Why a change is a feature (spec 9.1): label:feature when a label is named feature, in any case.
-// Else added: and the first path in path order that a glob in `sourcePaths` matches. Else null.
-function featureSignalOf(labels, added, sourcePaths) {
-  if (labels.some((label) => label.toLowerCase() === 'feature')) return 'label:feature';
+// The labels that mark a feature when evidence.yml does not set settings.feature_labels.
+export const DEFAULT_FEATURE_LABELS = Object.freeze(['feature']);
+
+// Why a change is a feature (spec 9.1): label: and the first name in `featureLabels` that one of
+// the PR's labels has, in any case, as in label:feature. Else added: and the first path in path
+// order that a glob in `sourcePaths` matches. Else null.
+function featureSignalOf(labels, added, sourcePaths, featureLabels) {
+  const lower = labels.map((label) => label.toLowerCase());
+  const named = featureLabels.find((name) => lower.includes(name.toLowerCase()));
+  if (named !== undefined) return `label:${named}`;
   const path = [...added].sort().find((file) => sourcePaths.some((glob) => matchesGlob(file, glob)));
   return path === undefined ? null : `added:${path}`;
 }
