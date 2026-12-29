@@ -155,8 +155,8 @@ test('an inconclusive verdict has a row of its own, and is not in the needs_pers
   const exhibits = new Map([[1, exhibit('meets_policy')], [2, exhibit('needs_person')], [3, exhibit('inconclusive')]]);
   const result = scorecard({ lines, exhibits, waitDays: 5 });
   const row = (verdict) => result.by_verdict.find((item) => item.verdict === verdict);
-  assert.deepEqual([row('inconclusive').prs, row('inconclusive').later_fixed.count], [1, 1]);
+  assert.deepEqual([row('inconclusive').prs, row('inconclusive').later_fixed.k], [1, 1]);
   // PR 3 was later fixed too, but it does not count for needs_person.
-  assert.deepEqual([row('needs_person').prs, row('needs_person').later_fixed.count], [1, 1]);
-  assert.deepEqual([row('meets_policy').prs, row('meets_policy').later_fixed.count], [1, 0]);
+  assert.deepEqual([row('needs_person').prs, row('needs_person').later_fixed.k], [1, 1]);
+  assert.deepEqual([row('meets_policy').prs, row('meets_policy').later_fixed.k], [1, 0]);
 });
