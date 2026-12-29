@@ -10,7 +10,7 @@ import { ToolError } from './tool-error.ts';
 // The policy's path in the repo when --policy does not give another one.
 export const DEFAULT_POLICY = 'evidence.yml';
 const schema = JSON.parse(readFileSync(new URL('../schema/evidence.schema.json', import.meta.url), 'utf8'));
-const ITEM_TYPES = ['tests-before-after', 'failing-before', 'mutation', 'condition-pairs', 'probe'];
+const ITEM_TYPES = ['tests-before-after', 'tests-kept', 'failing-before', 'mutation', 'condition-pairs', 'probe'];
 const SIGNAL_TYPES = ['label', 'title', 'title_after_key', 'title_after_tag', 'branch', 'pr', NOT_PR_TYPE, 'tracker'];
 // The signal types whose value is a PR number.
 const NUMBER_TYPES = ['pr', NOT_PR_TYPE];
@@ -106,7 +106,7 @@ function fieldName(path) {
 // The schema can only say that an evidence item does not match. Say which item types there are.
 function needsItemMessage(path, what) {
   if (path.at(-2) !== 'needs' || typeof path.at(-1) !== 'number') return null;
-  const types = 'The types are tests-before-after, failing-before, mutation, condition-pairs and probe';
+  const types = 'The types are tests-before-after, tests-kept, failing-before, mutation, condition-pairs and probe';
   const unknownKey = /^has a field the schema does not allow: (.*)$/.exec(what);
   if (unknownKey) return `has the unknown item type ${JSON.stringify(unknownKey[1])}. ${types}`;
   const bareName = /^must be .*, not (".*")$/.exec(what);

@@ -18,7 +18,7 @@ const run = promisify(execFile);
 // The requirement types that a rerun runs in its first pass. Each one runs the test command or a
 // probe command, under its own time limit. Mutation runs Stryker for up to
 // settings.mutation_budget_seconds on each PR, so it waits for the second pass.
-export const CHEAP = Object.freeze(['tests-before-after', 'failing-before', 'probe']);
+export const CHEAP = Object.freeze(['tests-before-after', 'tests-kept', 'failing-before', 'probe']);
 
 // Where a rerun keeps the logs of each PR: .exhibit/rerun/<number>/tests, probes and mutation.
 export const RERUN_DIR = '.exhibit/rerun';
