@@ -45,14 +45,15 @@ These commands work today:
 ```
 exhibit history     # read past PRs and find the bugs that got through
 exhibit label       # error analysis, with optional Claude drafts
+exhibit backtest    # test the policy on past PRs
+exhibit scorecard   # set the stored verdicts beside the PRs that were later fixed
 exhibit check       # check one PR against the policy
 exhibit publish     # store the exhibit and post a comment on the PR
 ```
 
-These are still planned:
+This one is still planned:
 
 ```
-exhibit backtest    # test the policy on past PRs
 exhibit trace       # after a merge, find policy misses
 ```
 
