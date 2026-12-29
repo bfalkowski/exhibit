@@ -53,6 +53,10 @@ test('the exit code: a full skip turns needs_person into 0 in enforce mode, and 
     ['needs_person', noLabel, 1, 0],
     ['needs_person', null, 1, 0],
     ['needs_person', undefined, 1, 0],
+    // inconclusive is like needs_person for the exit code: it fails alone, and a skip lets it through.
+    ['inconclusive', RECORDED, 0, 0],
+    ['inconclusive', noReason, 1, 0],
+    ['inconclusive', null, 1, 0],
     ['error', RECORDED, 2, 0],
     ['meets_policy', RECORDED, 0, 0]
   ];
@@ -97,7 +101,7 @@ test('the schema allows the skip record, and still checks it and the rest of the
   assert.deepEqual(checkExhibit(withSkip({ ...RECORDED, head: 'main' })), ['/skip/head: does not match ^[0-9a-f]{40}([0-9a-f]{24})?$']);
   assert.deepEqual(checkExhibit(withSkip({ ...RECORDED, verdict: 'skipped' })), ['/skip: has a field the schema does not allow: verdict']);
   // A skip does not loosen the rest: a bad verdict is still a problem.
-  assert.deepEqual(checkExhibit({ ...withSkip(RECORDED), verdict: 'skipped' }), ['/verdict: must be meets_policy, needs_person or error, not "skipped"']);
+  assert.deepEqual(checkExhibit({ ...withSkip(RECORDED), verdict: 'skipped' }), ['/verdict: must be meets_policy, needs_person, inconclusive or error, not "skipped"']);
 });
 
 test('the PR comment shows the skip, with the reason as inline code so it cannot mention anyone', () => {

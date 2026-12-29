@@ -117,7 +117,7 @@ test('every test passing on the head gives met', async (t) => {
   const fixture = buildRepo(t);
   const { code, evidence, requirement } = await runCheck(fixture.repo, 'good');
   assert.equal(requirement.status, 'met');
-  assert.deepEqual(requirement.details, { base: { passed: 2, failed: 0, skipped: 0, flaky: 0 }, head: { passed: 2, failed: 0, skipped: 0, flaky: 0 }, failed_on_head: [] });
+  assert.deepEqual(requirement.details, { base: { passed: 2, failed: 0, skipped: 0, flaky: 0 }, head: { passed: 2, failed: 0, skipped: 0, flaky: 0 }, failed_on_head: [], failed_on_base: [] });
   assert.equal(evidence.verdict, 'meets_policy');
   assert.equal(code, 0);
   assertNoWorktreeLeft(fixture);
@@ -130,8 +130,62 @@ test('a test that fails on the head gives failed, and the gap names it', async (
   assert.equal(requirement.details.failed_on_head.length, 1);
   assert.match(requirement.details.failed_on_head[0], NAME('test/math.test.js', 'add sums two numbers'));
   assert.ok(gap.how_to_fix.includes(`1 test fails on the head, also when run again: ${requirement.details.failed_on_head[0]}.`), gap.how_to_fix);
+  // The test passed on the base, so the change broke it: failed, not unknown.
+  assert.deepEqual(requirement.details.failed_on_base, []);
   assert.equal(evidence.verdict, 'needs_person');
   assert.equal(code, 1);
+  assertNoWorktreeLeft(fixture);
+});
+
+// A base whose test "is red on the base" fails already, and two changes on top of it.
+const RED_TEST = `import { test } from 'node:test';
+test('is red on the base', () => { throw new Error('red'); });
+`;
+async function checkFromRedBase(fixture, head) {
+  const code = await check(['--base', 'red', '--head', head], { env: { PATH: process.env.PATH }, cwd: fixture.repo, stdout: { write() {} }, fetch: undefined, collectors: undefined });
+  const evidence = JSON.parse(readFileSync(join(fixture.repo, '.exhibit', 'evidence.json'), 'utf8'));
+  assert.deepEqual(checkExhibit(evidence), []);
+  const summary = readFileSync(join(fixture.repo, '.exhibit', 'summary.md'), 'utf8');
+  return { code, evidence, summary, requirement: evidence.requirements[0], gap: evidence.gaps[0] };
+}
+
+test('a head failure that also fails on the base gives unknown and inconclusive, and one that passed on the base gives failed', async (t) => {
+  const fixture = buildRepo(t);
+  fixture.branch('red-base', { 'test/red.test.js': RED_TEST });
+  fixture.git('tag', 'red', 'red-base');
+  const onRed = (name: string, files: Record<string, string>) => {
+    fixture.git('checkout', '-q', '-b', name, 'red');
+    for (const [path, text] of Object.entries(files)) writeFileSync(join(fixture.repo, path), text);
+    fixture.git('add', '-A');
+    fixture.git('commit', '-q', '-m', name);
+    fixture.git('checkout', '-q', 'main');
+  };
+  onRed('doc-only', { 'README.md': 'A doc change.\n' });
+  onRed('breaks-more', { 'src/math.js': 'export const add = (a, b) => (a === 0 ? b : a + b + 1);\n' });
+
+  // The only failing test was red before the change: Exhibit cannot tell, and it does not say no.
+  const same = await checkFromRedBase(fixture, 'doc-only');
+  assert.equal(same.requirement.status, 'unknown');
+  assert.equal(same.requirement.details.failed_on_head.length, 1);
+  assert.match(same.requirement.details.failed_on_head[0], NAME('test/red.test.js', 'is red on the base'));
+  assert.deepEqual(same.requirement.details.failed_on_base, same.requirement.details.failed_on_head);
+  assert.equal(same.gap.status, 'unknown');
+  assert.ok(same.gap.how_to_fix.startsWith(`1 test fails on the head, and it fails on the base too, so this change did not break it: ${same.requirement.details.failed_on_head[0]}.`), same.gap.how_to_fix);
+  assert.equal(same.evidence.verdict, 'inconclusive');
+  assert.equal(same.code, 1);
+  assert.match(same.summary, /^# Exhibit check: cannot tell$/m);
+  assert.match(same.summary, /Verdict: \*\*inconclusive\*\* \(exit code 1\)\./);
+  assert.match(same.summary, /An unknown requirement counts as not met/);
+
+  // The change also breaks a test that passed on the base: failed, and the gap names both tests.
+  const more = await checkFromRedBase(fixture, 'breaks-more');
+  assert.equal(more.requirement.status, 'failed');
+  assert.equal(more.requirement.details.failed_on_head.length, 2);
+  assert.equal(more.requirement.details.failed_on_base.length, 1);
+  assert.ok(more.gap.how_to_fix.startsWith('2 tests fail on the head, also when run again: '), more.gap.how_to_fix);
+  assert.equal(more.evidence.verdict, 'needs_person');
+  assert.equal(more.code, 1);
+  assert.doesNotMatch(more.summary, /An unknown requirement/);
   assertNoWorktreeLeft(fixture);
 });
 
