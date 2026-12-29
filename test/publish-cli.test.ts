@@ -171,7 +171,7 @@ test('an evidence file that does not fit the schema gives exit 2 and stores noth
 
   for (const run of [toBranch, toFolder]) {
     assert.equal(run.status, 2);
-    assert.match(run.stderr, /does not fit the evidence\.json schema, so nothing was stored:\n {2}\/verdict: must be meets_policy, needs_person or error, not "probably_fine"/);
+    assert.match(run.stderr, /does not fit the evidence\.json schema, so nothing was stored:\n {2}\/verdict: must be meets_policy, needs_person, inconclusive or error, not "probably_fine"/);
   }
   assert.equal(fixture.git(fixture.remote, 'for-each-ref', 'refs/heads/exhibit-data'), '');
   assert.equal(existsSync(folder), false);
