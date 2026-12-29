@@ -4,7 +4,7 @@
 # minutes, and the publish job one of 10 minutes, so a run that hangs does not take a runner for
 # 6 hours, GitHub's limit. The example leaves the limits out: each repo's tests take their own time.
 #
-# Both jobs run the Exhibit release v0.2.1, never ./ from the PR. With ./, a PR could change the
+# Both jobs run the Exhibit release v0.3.0, never ./ from the PR. With ./, a PR could change the
 # code that the publish job runs with its write token. To move to a newer release, change the tag
 # in both jobs, and in examples/pull-request.yml, in a PR of its own.
 name: Exhibit
@@ -55,7 +55,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Shadow mode: the step succeeds whatever the verdict. enforce: true is the person's decision.
-      - uses: bfalkowski/exhibit@v0.2.1
+      - uses: bfalkowski/exhibit@v0.3.0
         with:
           command: check
           enforce: false
@@ -94,7 +94,7 @@ jobs:
           bun-version: 1.4.4
 
       # The same Exhibit release as the check job, and the same enforce.
-      - uses: bfalkowski/exhibit@v0.2.1
+      - uses: bfalkowski/exhibit@v0.3.0
         with:
           command: publish
           comment: true
