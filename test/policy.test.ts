@@ -393,3 +393,17 @@ test('settings.mutation_per_line and mutation_limit take a whole number of 1 or 
   await refuses(t, 'settings:\n  mutation_limit: 2.5\n', /^evidence\.yml settings\.mutation_limit must be integer, not number\.$/);
   await refuses(t, 'settings:\n  mutation_per_line: one\n', /^evidence\.yml settings\.mutation_per_line /);
 });
+
+test('a kind and default take a bar with three numbers, and a bar with a wrong or missing number is refused', async (t) => {
+  const withBar = (bar) => `version: 3\nkinds:\n  docs:\n    match: ["docs/**"]\n    risk: low\n    needs: []\n    bar: ${bar}\ndefault:\n  risk: medium\n  needs: []\n  bar: { prs: 5, wait_days: 0, later_fixed: 0 }\n`;
+  const policy = await readPolicy(folderWith(t, withBar('{ prs: 50, wait_days: 30, later_fixed: 0.05 }')));
+  assert.deepEqual(policy.kinds.docs.bar, { prs: 50, wait_days: 30, later_fixed: 0.05 });
+  assert.deepEqual(policy.default.bar, { prs: 5, wait_days: 0, later_fixed: 0 });
+  await refuses(t, withBar('{ prs: 0, wait_days: 30, later_fixed: 0.05 }'), /^evidence\.yml kinds\.docs\.bar\.prs must be at least 1\.$/);
+  await refuses(t, withBar('{ prs: 50, wait_days: -1, later_fixed: 0.05 }'), /^evidence\.yml kinds\.docs\.bar\.wait_days must be at least 0\.$/);
+  await refuses(t, withBar('{ prs: 50, wait_days: 1.5, later_fixed: 0.05 }'), /^evidence\.yml kinds\.docs\.bar\.wait_days must be integer, not number\.$/);
+  // The rate is a share from 0 to 1, so 5 for 5% is refused.
+  await refuses(t, withBar('{ prs: 50, wait_days: 30, later_fixed: 5 }'), /^evidence\.yml kinds\.docs\.bar\.later_fixed must be at most 1\.$/);
+  await refuses(t, withBar('{ prs: 50, wait_days: 30 }'), /^evidence\.yml kinds\.docs\.bar misses the field later_fixed\.$/);
+  await refuses(t, withBar('{ prs: 50, wait_days: 30, later_fixed: 0.05, rung: 3 }'), /^evidence\.yml kinds\.docs\.bar has a field the schema does not allow: rung\.$/);
+});

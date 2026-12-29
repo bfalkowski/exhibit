@@ -23,6 +23,17 @@ export function buildScorecardReport(result, { repo }) {
   blocks.push(heading(2, 'By kind of change and verdict'));
   blocks.push(paragraph('A PR counts under each kind that it matches. The meets_policy row of a kind is the number for a rung: the high end of its interval is the most that the rate of later fixes is likely to be.'));
   blocks.push(rowsTable('Kind and verdict', result.by_kind_and_verdict.map((row) => [`${row.kind}, ${row.verdict}`, row])));
+  if (result.bars.length > 0) {
+    blocks.push(heading(2, 'The bar of each kind'));
+    blocks.push(paragraph('A person wrote each bar in the policy. A bar counts the PRs of its kind with the verdict meets_policy that merged at least its own wait before the newest merge. It is met when there are enough of them, and the high end of the 95% interval of their later-fixed rate is at or under the bar. Exhibit only reports this. A person decides the rung.'));
+    blocks.push(table(['Kind', 'Bar', 'PRs', 'Later fixed', 'Met'], result.bars.map((row) => [
+      row.kind,
+      `${plural(row.bar.prs, 'PR')}, ${plural(row.bar.wait_days, 'day')}, at most ${barPercent(row.bar.later_fixed)}`,
+      String(row.prs),
+      shareText(row.later_fixed),
+      row.met ? 'yes' : `no: ${row.short.join(', and ')}`
+    ])));
+  }
   blocks.push(heading(2, 'By requirement'));
   blocks.push(paragraph('A requirement pays when the PRs that it stopped were later fixed more often than the PRs that met it.'));
   blocks.push(rowsTable('Requirement and status', result.by_requirement.map((row) => [`${row.requirement}, ${row.status}`, row])));
@@ -46,6 +57,16 @@ export function headline(result) {
     ? `The verdict separates the PRs: those with needs_person were later fixed more often, beyond chance. Later fixed: ${rates}.`
     : `The verdict does not separate the PRs: the two rates of later fixes are within chance of each other. Later fixed: ${rates}.`;
 }
+
+// One line on the bars, for the command's output, or null when the policy has none.
+export function barsText(result) {
+  if (result.bars.length === 0) return null;
+  const met = result.bars.filter((row) => row.met).map((row) => row.kind);
+  const notMet = result.bars.filter((row) => !row.met).map((row) => `${row.kind} (${row.short.join(', and ')})`);
+  return `Bars met: ${met.length} of ${result.bars.length}.` + (met.length > 0 ? ` Met: ${met.join(', ')}.` : '') + (notMet.length > 0 ? ` Not met: ${notMet.join('; ')}.` : '');
+}
+
+const barPercent = (value) => `${Math.round(value * 1000) / 10}%`;
 
 export function countedText(result) {
   return `${plural(result.counted, 'PR')} of the ${plural(result.merged_prs, 'merged PR')} in the history are counted. ` +

@@ -351,6 +351,34 @@
               "minLength": 1
             },
             "description": "The defect IDs the rule came from (spec 9.9)."
+          },
+          "bar": {
+            "type": "object",
+            "required": [
+              "prs",
+              "wait_days",
+              "later_fixed"
+            ],
+            "additionalProperties": false,
+            "description": "The bar that a person wrote for this kind (spec 9.15). exhibit scorecard reports whether it is met. Exhibit never acts on it.",
+            "properties": {
+              "prs": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "The least number of counted PRs of this kind with the verdict meets_policy."
+              },
+              "wait_days": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "A PR counts for the bar when it merged at least this many days before the newest merge in the history."
+              },
+              "later_fixed": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "The highest value that the high end of the 95% interval of the later-fixed rate may have, such as 0.05."
+              }
+            }
           }
         }
       }
@@ -515,6 +543,34 @@
           "items": {
             "type": "string",
             "minLength": 1
+          }
+        },
+        "bar": {
+          "type": "object",
+          "required": [
+            "prs",
+            "wait_days",
+            "later_fixed"
+          ],
+          "additionalProperties": false,
+          "description": "The bar that a person wrote for this kind (spec 9.15). exhibit scorecard reports whether it is met. Exhibit never acts on it.",
+          "properties": {
+            "prs": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "The least number of counted PRs of this kind with the verdict meets_policy."
+            },
+            "wait_days": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "A PR counts for the bar when it merged at least this many days before the newest merge in the history."
+            },
+            "later_fixed": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "The highest value that the high end of the 95% interval of the later-fixed rate may have, such as 0.05."
+            }
           }
         }
       }
