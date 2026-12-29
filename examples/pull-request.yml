@@ -7,7 +7,7 @@
 # Copy this file to .github/workflows/exhibit.yml, and add evidence.yml at the top of the repo
 # (docs/spec.md section 8.1). The README lists the steps.
 #
-# Both jobs pin Exhibit to the release v0.2.1. Keep the same release in both jobs. Never use a
+# Both jobs pin Exhibit to the release v0.3.0. Keep the same release in both jobs. Never use a
 # branch such as main, or the major tag v0: they move, so in one run the check job and the publish
 # job could run different Exhibit code, and the job with the write token would run whatever that
 # branch or tag points to at that time. Never use ./ either: that is the PR's own copy of the code.
@@ -71,7 +71,7 @@ jobs:
       # enforce: false is shadow mode. The step succeeds whatever the verdict, and the job summary
       # shows the verdict. Set it to true to fail the step on needs_person and on error, and set
       # it to the same value in the publish job.
-      - uses: bfalkowski/exhibit@v0.2.1
+      - uses: bfalkowski/exhibit@v0.3.0
         with:
           command: check
           enforce: false
@@ -114,7 +114,7 @@ jobs:
           bun-version: '1.4'
 
       # enforce must be the same as in the check job, so the comment says the right mode.
-      - uses: bfalkowski/exhibit@v0.2.1
+      - uses: bfalkowski/exhibit@v0.3.0
         with:
           command: publish
           comment: true
