@@ -415,6 +415,44 @@ test('check --pr with settings.feature_labels takes the labels that the policy n
   assert.deepEqual([plain.code, plain.feature, plain.signal, plain.need], [0, false, null, 'skipped']);
 });
 
+test('exhibit check counts the changed lines with git, and applies the size tiers and the person paths of the base policy', (t) => {
+  const fixture = buildRepo(t);
+  fixture.setBasePolicy('version: 3\nperson_paths: ["deploy/**"]\nsize:\n  ignore: ["bun.lock"]\n  tiers:\n    - { over: 11, risk: high }\n    - { over: 12, person: true }\ndefault:\n  risk: low\n  needs: []\n');
+  const git = (...args) => execFileSync('git', args, { cwd: fixture.repo, encoding: 'utf8', env: gitEnv(fixture.home, { GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@example.com' }) });
+  const branch = (name: string, files: Record<string, string | Buffer>) => {
+    git('checkout', '-q', '-b', name, 'start');
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(fixture.repo, path)), { recursive: true });
+      writeFileSync(join(fixture.repo, path), content);
+    }
+    git('add', '-A');
+    git('commit', '-q', '-m', name);
+    git('checkout', '-q', 'main');
+  };
+  const text = (count: number) => Array.from({ length: count }, (_, i) => `line ${i}\n`).join('');
+  // 12 new lines, a lock file of 300 lines that does not count, and a binary file, which is 0.
+  branch('twelve', { 'notes/a.txt': text(12), 'bun.lock': text(300), 'notes/logo.bin': Buffer.from([0, 1, 2, 0, 255]) });
+  branch('thirteen', { 'notes/a.txt': text(13) });
+  branch('deploy', { 'deploy/prod.txt': text(1) });
+
+  exhibitCheck(fixture, ['--base', 'start', '--head', 'twelve']);
+  const twelve = readEvidence(fixture.repo);
+  assert.deepEqual([twelve.classification.changed_lines, twelve.classification.size_tiers, twelve.classification.risk, twelve.classification.person_paths], [12, [11], 'high', []]);
+  assert.deepEqual([twelve.verdict, twelve.gaps], ['meets_policy', []]);
+  assert.deepEqual(checkExhibit(twelve), []);
+
+  const big = exhibitCheck(fixture, ['--base', 'start', '--head', 'thirteen']);
+  const thirteen = readEvidence(fixture.repo);
+  assert.deepEqual([thirteen.classification.changed_lines, thirteen.classification.size_tiers], [13, [11, 12]]);
+  assert.deepEqual([big.status, thirteen.verdict, thirteen.gaps.map((gap) => gap.type)], [1, 'needs_person', ['size']]);
+
+  const path = exhibitCheck(fixture, ['--base', 'start', '--head', 'deploy']);
+  const deploy = readEvidence(fixture.repo);
+  assert.deepEqual([deploy.classification.changed_lines, deploy.classification.person_paths], [1, ['deploy/prod.txt']]);
+  assert.deepEqual([path.status, deploy.verdict, deploy.gaps.map((gap) => gap.type)], [1, 'needs_person', ['person-path']]);
+  assert.match(readFileSync(join(fixture.repo, '.exhibit', 'summary.md'), 'utf8'), /person-path: missing\. This change touches a path that evidence\.yml says always needs a person/);
+});
+
 test('check --pr passes the body and the repo to the revert signal', async (t) => {
   const fixture = buildRepo(t);
   fixture.setBasePolicy(POLICY.replace('version: 3\n', 'version: 3\nsettings:\n  fix_signals: [revert]\n'));
