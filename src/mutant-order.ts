@@ -21,3 +21,28 @@ export function shuffleBySeed(list, seed) {
 function random(seed, step) {
   return createHash('sha256').update(`${seed}\n${step}`).digest().readUIntBE(0, 6) / 2 ** 48;
 }
+
+// The items of `list` that a sample leaves out (spec 9.5). `list` is in the order of the tests,
+// and `lineOf` gives the line of an item, such as "src/a.js:12". The sample keeps the first
+// `perLine` items of each line, and stops when it has `limit` items. null means no such limit.
+// The order decides, so with the order that shuffleBySeed gives, the same seed keeps the same
+// items each time.
+export function leftOutOfSample(list, lineOf, { perLine = null, limit = null } = {}) {
+  const onLine = new Map();
+  const leftOut = [];
+  let kept = 0;
+  for (const item of list) {
+    const line = lineOf(item);
+    const count = onLine.get(line) ?? 0;
+    if ((perLine !== null && count >= perLine) || (limit !== null && kept >= limit)) {
+      leftOut.push(item);
+      continue;
+    }
+    onLine.set(line, count + 1);
+    kept += 1;
+  }
+  return leftOut;
+}
+
+// The status that Exhibit's Stryker reporter writes for a mutant that the sample left out.
+export const NOT_SAMPLED = 'NotSampled';
