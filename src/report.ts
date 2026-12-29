@@ -8,6 +8,7 @@ import { NOT_PR_TYPE } from './fix-signals.ts';
 // run never writes over the history report.
 export const HISTORY_REPORT = { markdown: '.exhibit/report.md', html: '.exhibit/report.html' };
 export const BACKTEST_REPORT = { markdown: '.exhibit/backtest.md', html: '.exhibit/backtest.html' };
+export const SCORECARD_REPORT = { markdown: '.exhibit/scorecard.md', html: '.exhibit/scorecard.html' };
 
 // The rule for weak history (spec 8.5). The history is weak when it has fewer than `minFixPrs`
 // fix PRs, when SZZ linked none of them or did not run, when every linked defect is a deferral,
