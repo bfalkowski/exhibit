@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join, posix, resolve } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { buildExhibit, COLLECTORS, exitCode, renderErrorSummary, renderSummary } from '../check.ts';
 import { PAIRS_DIR } from '../condition-pairs.ts';
@@ -12,7 +12,7 @@ import { classifyWithTracker, withOldNames } from '../fix-signals.ts';
 import { GITHUB_FORGE } from '../github.ts';
 import { connectTracker, JIRA_TRACKER } from '../jira.ts';
 import { DEFAULT_POLICY, missingPolicy, parsePolicy, policyPath } from '../policy.ts';
-import { DEFAULT_PROBE_TIMEOUT_SECONDS, runProbe, stopAllGroups, stopped } from '../probe.ts';
+import { DEFAULT_PROBE_TIMEOUT_SECONDS, probeResult, runProbeRaw, stopAllGroups, stopped } from '../probe.ts';
 import { readSkip, SKIP_LABEL, skipApplies } from '../skip.ts';
 import { describeError, ToolError } from '../tool-error.ts';
 import { worktreeOnDemand } from '../worktree.ts';
@@ -21,7 +21,16 @@ const run = promisify(execFile);
 const OUTPUT = { evidence: '.exhibit/evidence.json', summary: '.exhibit/summary.md' };
 // The folder for each probe's output and artifacts (spec 9.6).
 const PROBES = '.exhibit/probes';
-const USAGE = 'Usage: exhibit check --base REF [--head REF] [--repo owner/name] [--policy FILE] [--shadow] [--json], or exhibit check --pr N --repo owner/name [--policy FILE] [--shadow] [--json]';
+// The folder for the raw results of the collecting step (spec 9.17), and the folder in it for the
+// probe records.
+export const RAW_DIR = '.exhibit/raw';
+const RAW_PROBES = 'probes';
+// The file in the raw folder that says which commits the results are for.
+const RAW_RUN = 'run.json';
+const usage = (mode) => {
+  const more = `${mode === 'judge' ? ' [--results DIR]' : ''} [--policy FILE] [--shadow]${mode === 'collect' ? '' : ' [--json]'}`;
+  return `Usage: exhibit ${mode} --base REF [--head REF] [--repo owner/name]${more}, or exhibit ${mode} --pr N --repo owner/name${more}`;
+};
 
 // `exhibit check --base REF [--head REF]`, or `exhibit check --pr N --repo owner/name`
 // Classifies the change from base to head, works out what the policy needs, collects the evidence,
@@ -55,17 +64,49 @@ const USAGE = 'Usage: exhibit check --base REF [--head REF] [--repo owner/name] 
 // the exit code is 0 for every verdict, error too. A failure that is not a verdict is printed here
 // and gives 0 as well. So a CI step in shadow mode never fails on Exhibit, and summary.md shows
 // what went wrong.
-export async function check(argv, { env, cwd, fetch, stdout, stderr = process.stderr, collectors }) {
-  // Remove the old files before anything can fail, a bad argument too.
-  await Promise.all([...Object.values(OUTPUT), PROBES, TESTS_DIR, MUTATION_DIR, PAIRS_DIR].map((file) => rm(join(cwd, file), { recursive: true, force: true })));
+export function check(argv, io) {
+  return runMode('check', argv, io);
+}
+
+// `exhibit collect`, the first of the two steps (spec 9.17). It takes the arguments of
+// `exhibit check`, runs the test command and the probes as check does, and keeps their raw
+// results in .exhibit/raw: for each run of the test command its JUnit file and how the command
+// ended, and for each probe how its command ended and which artifacts it wrote. It writes no
+// evidence.json and no summary.md, so it gives no verdict, and its exit code is 0 unless the run
+// itself fails. It does not run mutation or condition-pairs: the judging step cannot read those.
+export function collect(argv, io) {
+  return runMode('collect', argv, io);
+}
+
+// `exhibit judge`, the second step (spec 9.17). It takes the arguments of `exhibit check`, and
+// --results DIR, the raw folder of `exhibit collect`, .exhibit/raw when left out. It reads the
+// policy from the base commit, classifies the change from git, and judges each requirement from
+// the raw results. It runs no command of the repo and makes no worktree. It writes evidence.json
+// and summary.md, and gives the exit codes of check. An evidence.json that is there already is
+// removed first and never read.
+export function judge(argv, io) {
+  return runMode('judge', argv, io);
+}
+
+async function runMode(mode, argv, { env, cwd, fetch, stdout, stderr = process.stderr, collectors }) {
+  // Remove the old files before anything can fail, a bad argument too. The judging step keeps
+  // the files of the collecting step, and removes only an old verdict.
+  const old = mode === 'judge' ? Object.values(OUTPUT) : [...Object.values(OUTPUT), PROBES, TESTS_DIR, MUTATION_DIR, PAIRS_DIR, ...(mode === 'collect' ? [RAW_DIR] : [])];
+  await Promise.all(old.map((file) => rm(join(cwd, file), { recursive: true, force: true })));
   // Read before the other arguments, so a bad argument in shadow mode gives 0 too.
   const shadow = argv.includes('--shadow');
   try {
-    return await runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow });
+    return await runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow, mode });
   } catch (error) {
     // A stop came (spec 9.6). The signal handler ends the run, so write no summary for it.
     if (stopped()) return waitForever();
     const message = describeError(error);
+    // The collecting step gives no verdict, so it writes no summary.
+    if (mode === 'collect') {
+      if (!shadow) throw error;
+      stderr.write(`exhibit: ${message}\nexhibit: shadow mode, so the exit code is 0. The raw results are not complete.\n`);
+      return 0;
+    }
     await mkdir(join(cwd, '.exhibit'), { recursive: true })
       .then(() => writeFile(join(cwd, OUTPUT.summary), renderErrorSummary(message, { shadow })))
       // The error that stopped the run says more than one about the summary, so it wins.
@@ -76,10 +117,10 @@ export async function check(argv, { env, cwd, fetch, stdout, stderr = process.st
   }
 }
 
-async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow }) {
+async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow, mode }) {
   // GitHub is the only forge today, so the command picks its module first and asks it the rest.
   const forgeModule = GITHUB_FORGE;
-  const options = parseOptions(argv, forgeModule);
+  const options = parseOptions(argv, forgeModule, mode);
 
   let refs;
   if (options.pr !== null) {
@@ -135,14 +176,24 @@ async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow }) {
     if (result.unanswered) unanswered = { ...result.unanswered, tracker: tracker.displayName };
   }
 
+  // The raw folder of the two steps (spec 9.17). The judging step reads it only when its run.json
+  // names these two commits, so the results of another change are never judged as this one.
+  const raw = mode === 'collect' ? { mode: 'record', dir: join(cwd, RAW_DIR) } : mode === 'judge' ? { mode: 'replay', dir: resolve(cwd, options.results) } : null;
+  if (mode === 'judge') await checkCollectedFor(raw.dir, options.results, { base, head });
+
   // The head worktree for probes is made only when a probe asks for it, and removed at the end.
   const headWorktree = worktreeOnDemand(cwd, head);
   const stopOnSignal = onStopSignal(() => headWorktree.remove());
   let exhibit;
   try {
     const timeoutSeconds = policy.settings.probe_timeout_seconds ?? DEFAULT_PROBE_TIMEOUT_SECONDS;
-    const all = collectors ?? { ...COLLECTORS, probe: probeCollector({ cwd, headWorktree, timeoutSeconds }) };
-    exhibit = await buildExhibit({ cwd, env, policy, policyFile, files, added, lines, pr: refs.pr, fixed, signalsFrom: refs.signalsFrom, repo: options.repo, prNumber: options.pr, base, head, skip, unanswered }, { collectors: all });
+    const own = mode === 'judge'
+      ? { probe: probeFromRaw({ dir: raw.dir, shownDir: options.results, timeoutSeconds }), mutation: notFromRaw('mutation'), 'condition-pairs': notFromRaw('condition-pairs') }
+      : mode === 'collect'
+        ? { probe: probeCollector({ cwd, headWorktree, timeoutSeconds, rawDir: raw.dir }), mutation: notCollected, 'condition-pairs': notCollected }
+        : { probe: probeCollector({ cwd, headWorktree, timeoutSeconds }) };
+    const all = collectors ?? { ...COLLECTORS, ...own };
+    exhibit = await buildExhibit({ cwd, env, policy, policyFile, files, added, lines, pr: refs.pr, fixed, signalsFrom: refs.signalsFrom, repo: options.repo, prNumber: options.pr, base, head, skip, unanswered, raw }, { collectors: all });
   } finally {
     stopOnSignal.off();
     await headWorktree.remove();
@@ -150,6 +201,13 @@ async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow }) {
   // A stop can come after the last probe has ended, while the other collectors still finish. The
   // signal handler then removes the head worktree and exits, so this run writes nothing (spec 9.6).
   if (stopped()) return waitForever();
+  if (mode === 'collect') {
+    // The exhibit of this step is dropped: only the judging step gives a verdict.
+    await mkdir(raw.dir, { recursive: true });
+    await writeFile(join(raw.dir, RAW_RUN), JSON.stringify({ base, head }, null, 2) + '\n');
+    stdout.write(`Collected the raw results for ${base.slice(0, 7)}...${head.slice(0, 7)} in ${RAW_DIR}. They hold no verdict. Run exhibit judge to get it.\n`);
+    return 0;
+  }
   const problems = checkExhibit(exhibit);
   if (problems.length > 0) throw new ToolError(`the exhibit does not fit its schema, so ${OUTPUT.evidence} was not written:\n  ${problems.join('\n  ')}\nReport this as an Exhibit issue.`);
 
@@ -207,16 +265,90 @@ function waitForever() {
 // before each probe, so no probe sees the files of the one before it. Each keeps its files in its
 // own folder under .exhibit/probes, named after the probe. Each gets the run's env, as the test
 // command does, but with a fresh folder of its own as TMPDIR, TMP, TEMP and HOME (runProbe).
-export function probeCollector({ cwd, headWorktree, timeoutSeconds }) {
+// With `rawDir`, the collecting step, each probe also leaves its raw result in that folder, as
+// probes/NAME.json, for the judging step (spec 9.17).
+export function probeCollector({ cwd, headWorktree, timeoutSeconds, rawDir = null }) {
   const used = new Set();
   return async (requirement, context) => {
     const folder = folderName(requirement.params.name, used);
     const outPath = `${PROBES}/${folder}`;
-    return runProbe(
-      { ...requirement.params, hidden: requirement.author === 'hidden' },
-      { worktree: await headWorktree.fresh(), outDir: join(cwd, outPath), outPath, timeoutSeconds, env: context.env }
+    const probe = { ...requirement.params, hidden: requirement.author === 'hidden' };
+    const options = { worktree: await headWorktree.fresh(), outDir: join(cwd, outPath), outPath, timeoutSeconds, env: context.env };
+    const record = await runProbeRaw(probe, options);
+    if (rawDir !== null) {
+      await mkdir(join(rawDir, RAW_PROBES), { recursive: true });
+      await writeFile(join(rawDir, RAW_PROBES, `${folder}.json`), JSON.stringify(record, null, 2) + '\n');
+    }
+    return probeResult(probe, record, options);
+  };
+}
+
+// The collector for probe requirements in the judging step. It runs nothing. It reads the record
+// that the collecting step kept for the probe, and judges it as probeResult does. Only how the
+// command ended and the names of the missing artifacts come from the record. The artifacts are
+// the ones that the base's policy names, so no other text from the record reaches the exhibit.
+export function probeFromRaw({ dir, shownDir, timeoutSeconds }) {
+  const used = new Set();
+  return async (requirement) => {
+    const folder = folderName(requirement.params.name, used);
+    const outPath = `${PROBES}/${folder}`;
+    const shown = `${shownDir}/${RAW_PROBES}/${folder}.json`;
+    const cannot = (why) => ({
+      status: 'error',
+      details: { message: `${shown} ${why}` },
+      how_to_fix: `Exhibit judges from collected results, and ${shown} ${why}, so it cannot judge the probe ${requirement.params.name}. Run exhibit collect again on the same commits, and give its folder to exhibit judge.`
+    });
+    let record;
+    try {
+      record = JSON.parse(await readFile(join(dir, RAW_PROBES, `${folder}.json`), 'utf8'));
+    } catch (error) {
+      return cannot(error.code === 'ENOENT' ? 'is not there' : `cannot be read: ${error.message}`);
+    }
+    const exit = record?.exit;
+    const fits = exit !== null && typeof exit === 'object' && (exit.code === null || Number.isInteger(exit.code)) && typeof exit.timedOut === 'boolean'
+      && Array.isArray(record.missing_artifacts);
+    if (!fits) return cannot('is not a probe record');
+    const hidden = requirement.author === 'hidden';
+    const declared = requirement.params.artifacts ?? [];
+    const missing = declared.filter((path) => record.missing_artifacts.includes(path));
+    const copied = hidden ? [] : declared.filter((path) => !missing.includes(path)).map((path) => ({ path, copy: `${outPath}/artifacts/${posix.normalize(path)}` }));
+    return probeResult(
+      { ...requirement.params, hidden },
+      { exit: { code: exit.code, signal: typeof exit.signal === 'string' ? exit.signal : null, timedOut: exit.timedOut }, artifacts: copied, missing_artifacts: missing },
+      { outPath, timeoutSeconds }
     );
   };
+}
+
+// In the collecting step, mutation and condition-pairs do not run. The exhibit of that step is
+// dropped, so this status reaches no file.
+async function notCollected() {
+  return { status: 'skipped', details: { reason: 'The collecting step does not run this.' } };
+}
+
+// In the judging step, mutation and condition-pairs give error: their raw results are not kept
+// yet, and the judging step must not run them, because they run the code of the PR.
+function notFromRaw(type) {
+  return async () => ({
+    status: 'error',
+    details: { message: `exhibit judge cannot judge ${type} from collected results.` },
+    how_to_fix: `exhibit judge runs no code of the PR, and ${type} needs to run it. exhibit collect does not keep raw results for ${type} yet. Use exhibit check for a change that needs ${type}, or take ${type} out of the policy for the repos that judge in a step of their own.`
+  });
+}
+
+// Stops the judging step when the raw folder is not there, or is for other commits.
+async function checkCollectedFor(dir, shown, { base, head }) {
+  let run;
+  try {
+    run = JSON.parse(await readFile(join(dir, RAW_RUN), 'utf8'));
+  } catch (error) {
+    const why = error.code === 'ENOENT' ? 'is not there' : `cannot be read: ${error.message}`;
+    throw new ToolError(`${shown}/${RAW_RUN} ${why}, so ${shown} holds no collected results. Run exhibit collect first, and give its folder with --results.`);
+  }
+  if (run?.base !== base || run?.head !== head) {
+    const short = (sha) => (typeof sha === 'string' ? sha.slice(0, 7) : 'no commit');
+    throw new ToolError(`the results in ${shown} were collected for ${short(run?.base)}...${short(run?.head)}, and this change is ${base.slice(0, 7)}...${head.slice(0, 7)}. Run exhibit collect again on these commits.`);
+  }
 }
 
 // A folder name from a probe name: letters, digits, dot, dash and underscore only, never "." or
@@ -338,12 +470,13 @@ async function writeTogether(cwd, files) {
   }
 }
 
-function parseOptions(argv, forgeModule) {
+function parseOptions(argv, forgeModule, mode = 'check') {
+  const USAGE = usage(mode);
   let values;
   try {
     ({ values } = parseArgs({
       args: argv,
-      options: { base: { type: 'string' }, head: { type: 'string' }, pr: { type: 'string' }, repo: { type: 'string' }, policy: { type: 'string' }, shadow: { type: 'boolean' }, json: { type: 'boolean' } },
+      options: { base: { type: 'string' }, head: { type: 'string' }, pr: { type: 'string' }, repo: { type: 'string' }, policy: { type: 'string' }, shadow: { type: 'boolean' }, ...(mode === 'collect' ? {} : { json: { type: 'boolean' } }), ...(mode === 'judge' ? { results: { type: 'string' } } : {}) },
       strict: true,
       allowPositionals: false
     }));
@@ -360,5 +493,5 @@ function parseOptions(argv, forgeModule) {
   } else if (values.base === undefined) {
     throw new ToolError(`give --base REF, the commit the change starts from, such as main, or --pr N. ${USAGE}`);
   }
-  return { base: values.base, head: values.head ?? 'HEAD', pr, repo: values.repo ?? null, policy: policyPath(values.policy ?? DEFAULT_POLICY), policyGiven: values.policy !== undefined, json: values.json === true };
+  return { base: values.base, head: values.head ?? 'HEAD', pr, repo: values.repo ?? null, policy: policyPath(values.policy ?? DEFAULT_POLICY), policyGiven: values.policy !== undefined, json: values.json === true, results: values.results ?? RAW_DIR };
 }

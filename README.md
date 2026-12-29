@@ -48,6 +48,8 @@ exhibit label       # error analysis, with optional Claude drafts
 exhibit backtest    # test the policy on past PRs
 exhibit scorecard   # set the stored verdicts beside the PRs that were later fixed
 exhibit check       # check one PR against the policy
+exhibit collect     # check in two steps: run the tests and keep only raw results
+exhibit judge       # give the verdict from the raw results, and run no code of the PR
 exhibit publish     # store the exhibit and post a comment on the PR
 ```
 
