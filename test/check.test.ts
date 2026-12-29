@@ -56,6 +56,33 @@ test('a skipped requirement gives needs_person, not meets_policy', async () => {
   assert.deepEqual(exhibit.gaps, [{ type: 'probe', name: 'p', status: 'skipped', how_to_fix: 'Run it.' }]);
 });
 
+test('gaps that are all unknown give inconclusive and exit 1, and one gap of another status gives needs_person', async () => {
+  const unknown = async () => ({ status: 'unknown', details: {}, how_to_fix: 'Fix the base.' });
+  const needs = ['tests-before-after', { probe: { name: 'p', run: 'x' } }];
+  const run = (collectors, files = undefined) => buildExhibit(input(policyWith(needs), files), options(collectors) as object);
+  const only = await run({ ...ALL_MET, 'tests-before-after': unknown });
+  assert.equal(only.verdict, 'inconclusive');
+  assert.equal(EXIT_CODES[only.verdict], 1);
+  assert.deepEqual(only.gaps, [{ type: 'tests-before-after', status: 'unknown', how_to_fix: 'Fix the base.' }]);
+  assert.deepEqual(checkExhibit(only), []);
+  // An unknown requirement never gives meets_policy, and with no gap there is nothing unknown.
+  assert.equal((await run(ALL_MET)).verdict, 'meets_policy');
+  // A missing requirement beside it: a person must look.
+  const missing = async () => ({ status: 'missing', details: {}, how_to_fix: 'Run it.' });
+  const mixed = await run({ ...ALL_MET, 'tests-before-after': unknown, probe: missing });
+  assert.equal(mixed.verdict, 'needs_person');
+  // A change to the policy file is a gap of another status too.
+  const policyChange = await run({ ...ALL_MET, 'tests-before-after': unknown }, ['evidence.yml']);
+  assert.equal(policyChange.verdict, 'needs_person');
+  // An error wins over unknown.
+  const failing = async () => { throw new Error('boom'); };
+  const error = await run({ ...ALL_MET, 'tests-before-after': unknown, probe: failing });
+  assert.equal(error.verdict, 'error');
+  // The schema refuses a verdict or a status that Exhibit does not have.
+  assert.notDeepEqual(checkExhibit({ ...only, verdict: 'maybe' }), []);
+  assert.notDeepEqual(checkExhibit({ ...only, gaps: [{ ...only.gaps[0], status: 'maybe' }] }), []);
+});
+
 test('a person path or a size that needs a person gives needs_person with every requirement met', async () => {
   const policy = { ...policyWith(['tests-before-after']), person_paths: ['.github/workflows/**'], size: { tiers: [{ over: 500, person: true }] } };
   const run = (files: string[], lines: [string, number][]) => buildExhibit(input(policy, files, { lines: new Map(lines) }), options(ALL_MET) as object);

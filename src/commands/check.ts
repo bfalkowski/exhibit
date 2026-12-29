@@ -26,8 +26,8 @@ const USAGE = 'Usage: exhibit check --base REF [--head REF] [--repo owner/name] 
 // `exhibit check --base REF [--head REF]`, or `exhibit check --pr N --repo owner/name`
 // Classifies the change from base to head, works out what the policy needs, collects the evidence,
 // and writes .exhibit/evidence.json and .exhibit/summary.md (spec 7, 8.2 and 9.8).
-// It returns the exit code: 0 for meets_policy, 1 for needs_person, 2 for error, and 0 for
-// needs_person with a skip.
+// It returns the exit code: 0 for meets_policy, 1 for needs_person and for inconclusive, 2 for
+// error, and 0 for needs_person or inconclusive with a skip.
 //
 // The changed paths come from git, from the merge base of base and head to head, so both commits
 // must be in the clone. With --pr, the forge gives the base, the head, and the PR's title, body,

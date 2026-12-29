@@ -365,8 +365,13 @@ async function removeWorktree(cwd, folder) {
 
 // The tests-before-after collector (spec 8.1 and 9.3). It is `met` when every test passes on the
 // head, apart from flaky ones, and `failed` when a test fails on the head. The gap names the
-// failing tests. It gives back the flaky tests of both sides in `flaky_tests`. Only the head
-// decides the status, so when the base gives no results, details.base is null and
+// failing tests. It gives back the flaky tests of both sides in `flaky_tests`.
+// When every test that fails on the head, by name, also fails on the base, the status is
+// `unknown`, not `failed`: the change did not break those tests, so the run cannot say whether
+// the change is good (spec 9.3). One head failure that passed on the base, was flaky or skipped
+// there, or is not in the base's results, makes the status `failed`. details.failed_on_base names
+// the tests that fail on the base.
+// When the base gives no results, only the head decides the status: details.base is null and
 // details.base_error says why. When the base run passed the time limit, details.base counts only
 // the tests that finished there, and details.base_timed_out says so.
 export async function testsBeforeAfter(requirement, context) {
@@ -381,13 +386,23 @@ export async function testsBeforeAfter(requirement, context) {
   const base = runs.base ?? new Map();
   const flaky = [...new Set([...namesWith(base, 'flaky'), ...namesWith(runs.head, 'flaky')])].sort();
   const failing = namesWith(runs.head, 'failed').sort();
-  const details = { base: runs.base ? counts(runs.base) : null, head: counts(runs.head), failed_on_head: failing };
+  const failedOnBase = namesWith(base, 'failed').sort();
+  const details = { base: runs.base ? counts(runs.base) : null, head: counts(runs.head), failed_on_head: failing, failed_on_base: failedOnBase };
   if (runs.baseError) details.base_error = baseErrorDetails(runs.baseError);
   if (runs.baseTimedOut) details.base_timed_out = baseErrorDetails(runs.baseTimedOut);
 
   if (failing.length > 0) {
     const shown = failing.slice(0, LISTED).join('; ');
     const more = failing.length > LISTED ? `; and ${failing.length - LISTED} more` : '';
+    if (failing.every((name) => base.get(name) === 'failed')) {
+      const one = failing.length === 1;
+      return {
+        status: 'unknown',
+        details,
+        flaky_tests: flaky,
+        how_to_fix: `${failing.length} ${one ? 'test fails' : 'tests fail'} on the head, and ${one ? 'it fails' : 'each of them fails'} on the base too, so this change did not break ${one ? 'it' : 'them'}: ${shown}${more}. The run cannot say whether the change is good. Fix ${one ? 'the test' : 'the tests'} on the base branch and run exhibit check again, or ask a person to review the change.`
+      };
+    }
     return {
       status: 'failed',
       details,
