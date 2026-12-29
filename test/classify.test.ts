@@ -185,3 +185,67 @@ test('globs: * stays in one folder, ** crosses folders, ? is one character', () 
   assert.equal(matchesGlob('a+b.js', 'a+b.js'), true);
   assert.equal(matchesGlob('aab.js', 'a+b.js'), false);
 });
+
+// A policy with rules by size and paths that always need a person (spec 9.1).
+const SIZED = {
+  version: 3,
+  settings: { fix_signals: ['label:bug'] },
+  kinds: { code: { match: ['src/**', 'bun.lock', '.github/**'], risk: 'low', needs: ['tests-before-after'], merge_without_reading: 'allowed' } },
+  person_paths: ['.github/workflows/**', 'src/auth/*.ts'],
+  size: {
+    ignore: ['bun.lock'],
+    tiers: [
+      { over: 500, person: true },
+      { over: 200, risk: 'high', needs: ['tests-before-after', { mutation: { min: 0.8 } }] }
+    ]
+  }
+};
+const sized = (lines: Record<string, number> | null, rules: object = SIZED) =>
+  classifyChange(rules, lines === null ? ['src/a.ts'] : Object.keys(lines), NOT_FIX, 'evidence.yml', [], undefined, lines === null ? null : new Map(Object.entries(lines)));
+
+test('a size tier holds only for a change with more changed lines than its over', () => {
+  // 200 lines is not more than 200: no tier, the kind's risk, and only the kind's needs.
+  const at = sized({ 'src/a.ts': 150, 'src/b.ts': 50 });
+  assert.deepEqual([at.classification.changed_lines, at.classification.size_tiers, at.classification.risk, at.classification.size_person], [200, [], 'low', null]);
+  assert.deepEqual(types(at), ['tests-before-after']);
+  assert.equal(at.classification.merge_without_reading, 'allowed');
+
+  // 201 lines: the tier raises the risk and adds its needs under its own name. A need that the
+  // kind has too is one requirement, and names both.
+  const over = sized({ 'src/a.ts': 150, 'src/b.ts': 51 });
+  assert.deepEqual([over.classification.changed_lines, over.classification.size_tiers, over.classification.risk, over.classification.size_person], [201, [200], 'high', null]);
+  assert.deepEqual(over.requirements.map((item) => [item.type, item.kinds]), [['tests-before-after', ['code', 'size over 200']], ['mutation', ['size over 200']]]);
+  assert.equal(over.classification.merge_without_reading, 'allowed');
+
+  // 501 lines: both tiers hold, lowest first, and the change needs a person.
+  const big = sized({ 'src/a.ts': 501 });
+  assert.deepEqual([big.classification.size_tiers, big.classification.size_person, big.classification.merge_without_reading], [[200, 500], 500, 'never']);
+});
+
+test('the paths in size.ignore do not count, and with no line counts no tier holds', () => {
+  // The lock file's 5,000 lines do not count, so the change has 10 lines.
+  const lock = sized({ 'src/a.ts': 10, 'bun.lock': 5000 });
+  assert.deepEqual([lock.classification.changed_lines, lock.classification.size_tiers], [10, []]);
+  // Without ignore, the same change is over both tiers.
+  const counted = sized({ 'src/a.ts': 10, 'bun.lock': 5000 }, { ...SIZED, size: { tiers: SIZED.size.tiers } });
+  assert.deepEqual([counted.classification.changed_lines, counted.classification.size_tiers], [5010, [200, 500]]);
+  // The size is not known: no tier holds, and changed_lines says so.
+  const unknown = sized(null);
+  assert.deepEqual([unknown.classification.changed_lines, unknown.classification.size_tiers, unknown.classification.size_person], [null, [], null]);
+  // A policy with no size rules still gives the size.
+  const plain = sized({ 'src/a.ts': 900 }, { ...SIZED, size: undefined });
+  assert.deepEqual([plain.classification.changed_lines, plain.classification.size_tiers, plain.classification.risk], [900, [], 'low']);
+});
+
+test('a changed path that person_paths matches is listed, and stops merge without reading', () => {
+  const touched = sized({ 'src/auth/token.ts': 1, '.github/workflows/ci.yml': 2, 'src/a.ts': 3 });
+  assert.deepEqual(touched.classification.person_paths, ['.github/workflows/ci.yml', 'src/auth/token.ts']);
+  assert.equal(touched.classification.merge_without_reading, 'never');
+  // A glob matches the whole path: src/auth/*.ts does not reach into a folder below, and
+  // .github/dependabot.yml is not under workflows.
+  const near = sized({ 'src/auth/deep/token.ts': 1, '.github/dependabot.yml': 2, 'src/a.ts': 3 });
+  assert.deepEqual(near.classification.person_paths, []);
+  assert.equal(near.classification.merge_without_reading, 'allowed');
+  // A policy with no person_paths names none.
+  assert.deepEqual(sized({ 'src/auth/token.ts': 1 }, { ...SIZED, person_paths: undefined }).classification.person_paths, []);
+});
