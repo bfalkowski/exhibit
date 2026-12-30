@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { buildExhibit, renderSummary } from '../src/check.ts';
 import { checkExhibit } from '../src/exhibit-schema.ts';
 import { leftOutOfSample, shuffleBySeed } from '../src/mutant-order.ts';
-import { changedLines, coverageRunStop, describeMutation, failedInFirstRun, filesFound, judge, mutationCollector, readOutcome, runStrykerProcess, strykerPattern, testsThatReach } from '../src/mutation.ts';
+import { changedLines, coverageRunStop, describeMutation, failedInFirstRun, filesFound, judge, mutationCollector, coverageRunMinutes, nearestTests, readOutcome, runStrykerProcess, strykerPattern, testsByDistance, testsThatReach } from '../src/mutation.ts';
 import { stringify as stringifyYaml } from 'yaml';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
 
@@ -1148,4 +1148,134 @@ test('a test process of a Stryker run cannot see the name of the reporter\'s fil
   assert.equal(item.status, 'failed', JSON.stringify(item.details));
   assert.ok(item.details.n > 0);
   assert.equal(weak.status, 1, weak.stderr + weak.stdout);
+});
+
+// Files for the tests of the nearest test files: a.test.js loads the target, b.test.js loads it
+// through a helper, far.test.js names it in a string of a helper's helper, and none.test.js does
+// not reach it.
+const NEAR_FILES = {
+  'src/inside.js': NEW_CODE,
+  'src/helper.js': "export * from './inside.js';\n",
+  'src/server.js': "import './helper.js';\n",
+  'src/other.js': 'export const other = 1;\n',
+  'test/a.test.js': "import '../src/inside.js';\n",
+  'test/b.test.js': "import '../src/helper.js';\n",
+  'test/far.test.js': "import '../src/server.js';\n",
+  'test/none.test.js': "import '../src/other.js';\n"
+};
+
+test('testsByDistance counts the steps from a test file to a changed file, and leaves out a test that does not reach it', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'exhibit-steps-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const files = { ...NEAR_FILES, 'test/named.test.js': "spawn('node', ['src/inside.js']);\n" };
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  const tests = ['test/a.test.js', 'test/b.test.js', 'test/far.test.js', 'test/named.test.js', 'test/none.test.js'];
+  assert.deepEqual(await testsByDistance(root, tests, ['src/inside.js']), [
+    { test: 'test/a.test.js', steps: 1 },
+    { test: 'test/b.test.js', steps: 2 },
+    { test: 'test/far.test.js', steps: 3 },
+    // A file name in a string is one step, as an import is.
+    { test: 'test/named.test.js', steps: 1 }
+  ]);
+  // The test that reaches nothing is in neither list.
+  assert.deepEqual(await testsThatReach(root, tests, ['src/inside.js']), ['test/a.test.js', 'test/b.test.js', 'test/far.test.js', 'test/named.test.js']);
+  assert.deepEqual(await testsByDistance(root, tests, ['src/missing.js']), []);
+});
+
+test('nearestTests keeps the test files that the change changed, then the nearest, and leaves out the rest', () => {
+  const byDistance = [
+    { test: 'test/a.test.js', steps: 1 },
+    { test: 'test/b.test.js', steps: 2 },
+    { test: 'test/c.test.js', steps: 2 },
+    { test: 'test/far.test.js', steps: 5 }
+  ];
+  // The nearest two. The far test is left out.
+  assert.deepEqual(nearestTests(byDistance, [], 2), ['test/a.test.js', 'test/b.test.js']);
+  // A test that the change changed comes before a nearer one.
+  assert.deepEqual(nearestTests(byDistance, ['test/far.test.js'], 2), ['test/a.test.js', 'test/far.test.js']);
+  // Two tests as near as each other: the path decides.
+  assert.deepEqual(nearestTests(byDistance, [], 3), ['test/a.test.js', 'test/b.test.js', 'test/c.test.js']);
+  // A test named after a changed file comes before a nearer one that is not.
+  const withNamed = [...byDistance, { test: 'test/pause-gate.test.js', steps: 4 }];
+  assert.deepEqual(nearestTests(withNamed, [], 2, ['src/pause.js']), ['test/a.test.js', 'test/pause-gate.test.js']);
+  // With no changed file of that name, it is only a far test.
+  assert.deepEqual(nearestTests(withNamed, [], 2, ['src/other.js']), ['test/a.test.js', 'test/b.test.js']);
+  // A count over the number of tests keeps them all.
+  assert.deepEqual(nearestTests(byDistance, [], 10), ['test/a.test.js', 'test/b.test.js', 'test/c.test.js', 'test/far.test.js']);
+});
+
+test('with settings.mutation_nearest_tests, Stryker gets only the nearest test files, and the result says so', async (t) => {
+  const killed = (options) => Array.from({ length: 4 }, () => ({ fileName: join(options.root, 'src/inside.js'), location: { start: { line: 2, column: 10 }, end: { line: 2, column: 22 } }, mutatorName: 'EqualityOperator', replacement: 'path !== root', status: 'Killed' }));
+  const run = async (settings: object) => {
+    // other.js and none.test.js are on the base already, so the change does not touch them.
+    const { 'src/other.js': other, 'test/none.test.js': none, ...changed } = NEAR_FILES;
+    const context = collectorRepo(t, changed, { mutation_test_files: ['test/*.test.js'], ...settings }, { 'src/other.js': other, 'test/none.test.js': none });
+    let asked;
+    const runStryker: any = async (options) => {
+      asked = options;
+      return { mutants: killed(options), complete: true, timedOut: false, code: 0, signal: null };
+    };
+    const result = await mutationCollector({ runStryker })({ params: { min: 0.8 } }, context);
+    return { asked, result };
+  };
+
+  // Without the setting, Stryker gets every test file that reaches the changed file.
+  const all = await run({});
+  assert.deepEqual(all.asked.testFiles, ['test/a.test.js', 'test/b.test.js', 'test/far.test.js']);
+  assert.equal(all.result.details.nearest_tests, undefined);
+  assert.doesNotMatch(describeMutation(all.result.details), /nearest/);
+
+  // With 2, the test with the most steps is left out.
+  const two = await run({ mutation_nearest_tests: 2 });
+  assert.deepEqual(two.asked.testFiles, ['test/a.test.js', 'test/b.test.js']);
+  assert.equal(two.result.status, 'met');
+  assert.equal(two.result.details.nearest_tests, 2);
+  assert.equal(two.result.details.test_files_reaching, 3);
+  assert.match(describeMutation(two.result.details), /Stryker got the 2 nearest of the 3 test files that reach the changed files \(settings\.mutation_nearest_tests\), so a mutant that only a test further away would kill counts as survived\./);
+
+  // With a number that leaves nothing out, the result does not speak of it.
+  const ten = await run({ mutation_nearest_tests: 10 });
+  assert.deepEqual(ten.asked.testFiles, ['test/a.test.js', 'test/b.test.js', 'test/far.test.js']);
+  assert.equal(ten.result.details.nearest_tests, undefined);
+});
+
+test('a coverage run that timed out twice with many test files names settings.mutation_nearest_tests', async (t) => {
+  const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`test/t${String(i).padStart(2, '0')}.test.js`, "import '../src/inside.js';\n"]));
+  const timedOut = { mutants: [], complete: false, timedOut: false, code: 1, signal: null, failedInFirstRun: [], coverageRunStop: { cause: 'timeout' } };
+  const runStryker: any = async () => timedOut;
+  const collect = (files, settings: object = {}) => mutationCollector({ runStryker })({ params: { min: 0.8 } }, collectorRepo(t, files, { mutation_test_files: ['test/*.test.js'], ...settings }));
+
+  // 60 test files: the gap names their number and the setting.
+  const big = await collect({ 'src/inside.js': NEW_CODE, ...many });
+  assert.equal(big.status, 'error');
+  assert.match(big.how_to_fix, /Here the coverage run got 60 test files, and it must run each of them once in 5 minutes, so their number can be the cause\. Set settings\.mutation_nearest_tests in evidence\.yml, for example to 20, so that Stryker gets only the test files nearest to the changed files\. Or raise settings\.mutation_budget_seconds: the coverage run may take half of it\./);
+
+  // With the setting already there, the gap says to lower it.
+  const set = await collect({ 'src/inside.js': NEW_CODE, ...many }, { mutation_nearest_tests: 55 });
+  assert.match(set.how_to_fix, /got 55 test files.*Lower settings\.mutation_nearest_tests, which is 55, so that/);
+
+  // One test file: the number is not the cause, so the gap does not name the setting.
+  const small = await collect({ 'src/inside.js': NEW_CODE, 'test/inside.test.js': WEAK_TEST });
+  assert.equal(small.status, 'error');
+  assert.doesNotMatch(small.how_to_fix, /mutation_nearest_tests/);
+});
+
+test('the coverage run may take half the budget, and at least 5 minutes', async (t) => {
+  assert.equal(coverageRunMinutes(600), 5);
+  assert.equal(coverageRunMinutes(60), 5);
+  assert.equal(coverageRunMinutes(1800), 15);
+  // The collector gives Stryker that limit.
+  const asked = [];
+  const runStryker: any = async (options) => {
+    asked.push(options.dryRunTimeoutMinutes);
+    return { mutants: [], complete: true, timedOut: false, code: 0, signal: null };
+  };
+  const files = { 'src/inside.js': NEW_CODE, 'test/inside.test.js': WEAK_TEST };
+  const slow: any = { mutation_test_files: ['test/*.test.js'], mutation_budget_seconds: 1800 };
+  await mutationCollector({ runStryker })({ params: { min: 0.8 } }, collectorRepo(t, files));
+  await mutationCollector({ runStryker })({ params: { min: 0.8 } }, collectorRepo(t, files, slow));
+  assert.deepEqual(asked, [5, 15]);
 });
