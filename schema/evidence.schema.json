@@ -124,6 +124,11 @@
           "minimum": 1,
           "description": "The most mutants that Stryker tests for one change (spec 9.5). Absent means no limit."
         },
+        "mutation_nearest_tests": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The most test files that Stryker gets for one change: the ones nearest to the changed files, with the test files that the change itself changed first (spec 9.5). Absent means every test file that reaches a changed file."
+        },
         "mutation_setup": {
           "type": "string",
           "minLength": 1,

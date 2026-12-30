@@ -161,8 +161,12 @@ async function mutationRun({ cwd, base, head, settings, env }, { runStryker, run
   // own test globs do not match. Code that is not a test can hide under such a name, so the
   // result names these files, and a person can see that they were not mutated.
   const leftOutAsTests = [];
+  // The test files that the change added or changed. They are the change's own proof, so they
+  // come first when the policy asks for the nearest test files only.
+  const changedTests = [];
   for (const [path, ranges] of await changedLines(cwd, base, head)) {
     if (isTest(path)) {
+      changedTests.push(path);
       if ((STRYKER_FILE.test(path) || PYTHON_FILE.test(path)) && !testGlobs.some((glob) => matchesGlob(path, glob))) leftOutAsTests.push(path);
       continue;
     }
@@ -200,7 +204,7 @@ async function mutationRun({ cwd, base, head, settings, env }, { runStryker, run
       }
     }
     const parts = [];
-    const shared = { root, settings, budgetSeconds, outDir, env, mutated };
+    const shared = { root, settings, budgetSeconds, outDir, env, mutated, changedTests };
     if (forStryker.length > 0) parts.push(await strykerRun({ ...shared, files: forStryker, seed: head, runStryker }));
     if (forMutmut.length > 0 && !parts.some((part) => part.fixed)) parts.push(await mutmutRun({ ...shared, files: forMutmut, runMutmut }));
     const stopped = parts.find((part) => part.fixed);
@@ -226,7 +230,7 @@ async function mutationRun({ cwd, base, head, settings, env }, { runStryker, run
 // It picks the test files that reach a changed file (testsThatReach), and runs Stryker with only
 // those, and with per-test coverage, so each mutant runs only the test files that ran its line.
 // When no test file reaches the changed files, it gives Stryker every test file.
-async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated, files, seed, runStryker }) {
+async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated, changedTests = [], files, seed, runStryker }) {
   const testGlobs = settings.mutation_test_files;
   // Only the JavaScript and TypeScript files that the globs match are Stryker's test files. The
   // globs can also match a Python file, such as a conftest.py, to keep it out of mutation, and
@@ -236,11 +240,16 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
     return fixed('missing', { reason: 'No JavaScript or TypeScript file in the head matches settings.mutation_test_files.', mutated },
       `No JavaScript or TypeScript file in the head commit matches settings.mutation_test_files (${testGlobs.join(', ')}), so no test can kill a mutant in the changed JavaScript or TypeScript. Stryker needs JavaScript or TypeScript test files: files that the globs match in another language, such as Python, only stay out of mutation. Fix the globs in evidence.yml, or add tests.`);
   }
-  const reaching = await testsThatReach(root, allTests, files.map((file) => file.path));
-  const testFiles = reaching.length > 0 ? reaching : allTests;
+  const byDistance = await testsByDistance(root, allTests, files.map((file) => file.path));
+  const reaching = byDistance.map(({ test }) => test);
+  // settings.mutation_nearest_tests keeps only the nearest of them (spec 9.5).
+  const nearest = reaching.length > 0 && settings.mutation_nearest_tests ? nearestTests(byDistance, changedTests, settings.mutation_nearest_tests, files.map((file) => file.path)) : null;
+  const testFiles = nearest ?? (reaching.length > 0 ? reaching : allTests);
+  const picked = nearest && nearest.length < reaching.length ? { test_files_reaching: reaching.length, nearest_tests: settings.mutation_nearest_tests } : {};
   const mutate = files.flatMap(({ path, lines }) => lines.map(([from, to]) => `${strykerPattern(path)}:${from}-${to}`));
   const sample = sampleOf(settings);
-  const run = (log) => runStryker({ root, mutate, testFiles, budgetSeconds, seed, logFile: join(outDir, log), env, ...(sample ? { sample } : {}) });
+  const coverageMinutes = coverageRunMinutes(budgetSeconds);
+  const run = (log) => runStryker({ root, mutate, testFiles, budgetSeconds, seed, logFile: join(outDir, log), env, dryRunTimeoutMinutes: coverageMinutes, ...(sample ? { sample } : {}) });
   const firstOutput = `${MUTATION_DIR}/output.log`;
   let outcome = await run('output.log');
   let output = firstOutput;
@@ -261,19 +270,19 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
   const first = firstDetails(firstRunDetails);
   if (typeof outcome.filesFound === 'number' && outcome.filesFound < files.length) {
     const paths = files.map((file) => file.path);
-    return fixed('error', { reason: `Stryker found ${outcome.filesFound} of the ${files.length} changed JavaScript and TypeScript files to mutate.`, output, mutated, test_files: testFiles, ...first },
+    return fixed('error', { reason: `Stryker found ${outcome.filesFound} of the ${files.length} changed JavaScript and TypeScript files to mutate.`, output, mutated, test_files: testFiles, ...picked, ...first },
       `Exhibit gave Stryker ${files.length} changed ${files.length === 1 ? 'file' : 'files'} to mutate (${paths.slice(0, LISTED).join(', ')}${paths.length > LISTED ? `, and ${paths.length - LISTED} more` : ''}), and Stryker found ${outcome.filesFound}, so Exhibit has no catch rate for the rest. Stryker does not read a file that its ignore rules leave out, such as one in node_modules or in a folder that .gitignore names. Read ${output}. A person must judge how strong the tests are.`);
   }
   if (!outcome.complete && !outcome.timedOut) {
     const why = outcome.code === null ? `was stopped by the signal ${outcome.signal}` : `exited with code ${outcome.code}`;
-    const details = { reason: `Stryker ${why} before it finished.`, output, mutated, test_files: testFiles, ...first };
+    const details = { reason: `Stryker ${why} before it finished.`, output, mutated, test_files: testFiles, ...picked, ...first };
     if (firstStop) {
       const secondStop = coverageStop(outcome);
       let what;
       if (failedFirst.length > 0 && secondStop !== null && secondStop.failed.length > 0) {
         what = `Exhibit ran Stryker twice, and both times a test failed in Stryker's coverage run, the run that records which lines each test reaches. In the first run: ${nameFailures(failedFirst)}. In the second run: ${nameFailures(secondStop.failed)}. Stryker stops on any failed test in its coverage run, so fix the test on the head, or the code it tests.`;
       } else if (secondStop) {
-        what = `Exhibit ran Stryker twice, and both times Stryker stopped in its coverage run, the run that records which lines each test reaches. In the first run, ${nameStop(firstStop)}. In the second run, ${nameStop(secondStop)}. Fix the test on the head, or the code it tests. A coverage run that times out both times often holds a test that never ends.`;
+        what = `Exhibit ran Stryker twice, and both times Stryker stopped in its coverage run, the run that records which lines each test reaches. In the first run, ${nameStop(firstStop)}. In the second run, ${nameStop(secondStop)}. Fix the test on the head, or the code it tests. A coverage run that times out both times often holds a test that never ends.${tooManyTests(firstStop, secondStop, testFiles.length, settings, coverageMinutes)}`;
       } else {
         const stop = failedFirst.length > 0
           ? `a test failed in Stryker's coverage run, the run that records which lines each test reaches: ${nameFailures(failedFirst)}`
@@ -295,9 +304,51 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
     complete: outcome.complete,
     testFiles,
     testSelection: reaching.length > 0 ? 'reach' : 'all',
+    ...(picked.nearest_tests ? { nearestTests: picked } : {}),
     output,
     ...firstRunDetails
   };
+}
+
+// How long Stryker's coverage run may take, in minutes (spec 9.5): half the budget, and at least
+// Stryker's own default of 5 minutes. So the default budget of 600 seconds gives 5 minutes, and a
+// repo with slow tests gets more time by raising settings.mutation_budget_seconds.
+export function coverageRunMinutes(budgetSeconds) {
+  return Math.max(5, budgetSeconds / 120);
+}
+
+// The nearest `count` of the test files that reach a changed file (spec 9.5), in path order.
+// `byDistance` is the result of testsByDistance, and `targets` are the changed files. The order
+// of choice:
+// 1. A test file that the change itself added or changed, because it is the change's own proof.
+// 2. A test file named after a changed file, such as pause-gate.test.ts for pause.ts.
+// 3. The test files with the fewest steps to a changed file.
+// 4. The path, between two that are equal in the rest.
+export function nearestTests(byDistance, changedTests, count, targets = []) {
+  const changed = new Set(changedTests);
+  const stems = [...new Set(targets.map((path) => posix.basename(path).replace(/\.[^.]+$/, '')))].filter((stem) => stem !== '');
+  const named = (test) => stems.some((stem) => posix.basename(test).startsWith(stem));
+  const rank = ({ test, steps }) => [changed.has(test) ? 0 : 1, named(test) ? 0 : 1, steps];
+  return [...byDistance]
+    .sort((a, b) => {
+      const [x, y] = [rank(a), rank(b)];
+      return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || (a.test < b.test ? -1 : a.test > b.test ? 1 : 0);
+    })
+    .slice(0, count)
+    .map(({ test }) => test)
+    .sort();
+}
+
+// What to add to the gap when Stryker's coverage run timed out both times: with many test files,
+// the cause is more often their number than a test that never ends.
+const MANY_TEST_FILES = 50;
+function tooManyTests(firstStop, secondStop, count, settings, minutes) {
+  const timedOut = (stop) => stop.failed.length === 0 && stop.stop?.cause === 'timeout';
+  if (!timedOut(firstStop) || !timedOut(secondStop) || count < MANY_TEST_FILES) return '';
+  const setting = settings.mutation_nearest_tests
+    ? `Lower settings.mutation_nearest_tests, which is ${settings.mutation_nearest_tests}`
+    : 'Set settings.mutation_nearest_tests in evidence.yml, for example to 20';
+  return ` Here the coverage run got ${count} test files, and it must run each of them once in ${minutes} minutes, so their number can be the cause. ${setting}, so that Stryker gets only the test files nearest to the changed files. Or raise settings.mutation_budget_seconds: the coverage run may take half of it.`;
 }
 
 // The sample that the policy asks for (spec 9.5): { perLine, limit }, each a number or null, or
@@ -463,6 +514,7 @@ export function judge(runResult, min, marks = []) {
     ...(runResult.leftOutAsTests?.length > 0 ? { left_out_as_tests: runResult.leftOutAsTests } : {}),
     test_files: runResult.testFiles,
     test_selection: runResult.testSelection,
+    ...(runResult.nearestTests ?? {}),
     output: runResult.output,
     ...(runResult.sample ? { sample: runResult.sample } : {}),
     ...(runResult.mutmut ? { mutmut: runResult.mutmut } : {}),
@@ -664,33 +716,56 @@ function unquote(path) {
 // reaches no changed file cannot kill a mutant there, so Stryker does not run it, and its first
 // run with every test file stays short. Paths are relative to `root`.
 export async function testsThatReach(root, tests, targets) {
+  return (await testsByDistance(root, tests, targets)).map(({ test }) => test);
+}
+
+// The same test files, each with `steps`: the fewest steps from the test file to a target. One
+// step is one relative import or require, or a target's file name in a string of the file. So a
+// test file that imports a target has 1 step, and one that reaches it through a helper has 2. A
+// test with few steps is written for the target. A test with many steps only passes through it,
+// as a test does that starts the whole server. Gives back [{ test, steps }] in the order of `tests`.
+export async function testsByDistance(root, tests, targets) {
   const wanted = new Set(targets);
   const names = [...new Set(targets.map((path) => posix.basename(path)))];
-  const memo = new Map();
-  const reaches = async (path, seen) => {
-    if (wanted.has(path)) return true;
-    if (memo.has(path)) return memo.get(path);
-    if (seen.has(path)) return false;
-    seen.add(path);
-    let text;
+  const files = new Map();
+  // What one file says: whether it names a target in a string, and the files it loads.
+  const read = async (path) => {
+    if (files.has(path)) return files.get(path);
+    let text = null;
     try {
       text = await readFile(join(root, path), 'utf8');
     } catch {
-      memo.set(path, false);
-      return false;
+      // A file that cannot be read loads nothing.
     }
-    let found = names.some((name) => ['\'', '"', '`'].some((quote) => text.includes(`${name}${quote}`)));
-    for (const next of found ? [] : await relativeImports(root, path, text)) {
-      if (await reaches(next, seen)) {
-        found = true;
-        break;
+    const named = text !== null && names.some((name) => ['\'', '"', '`'].some((quote) => text.includes(`${name}${quote}`)));
+    const info = { named, imports: text === null || named ? [] : await relativeImports(root, path, text) };
+    files.set(path, info);
+    return info;
+  };
+  const stepsFrom = async (test) => {
+    const seen = new Set([test]);
+    let layer = [test];
+    for (let steps = 0; layer.length > 0; steps += 1) {
+      const next = [];
+      for (const path of layer) {
+        if (wanted.has(path)) return steps;
+        const info = await read(path);
+        if (info.named) return steps + 1;
+        for (const loaded of info.imports) {
+          if (seen.has(loaded)) continue;
+          seen.add(loaded);
+          next.push(loaded);
+        }
       }
+      layer = next;
     }
-    memo.set(path, found);
-    return found;
+    return null;
   };
   const result = [];
-  for (const test of tests) if (await reaches(test, new Set())) result.push(test);
+  for (const test of tests) {
+    const steps = await stepsFrom(test);
+    if (steps !== null) result.push({ test, steps });
+  }
   return result;
 }
 
@@ -746,8 +821,9 @@ async function isFile(path) {
 //
 // `concurrency` is how many test processes Stryker runs at once. It is half the cores unless a
 // caller sets it. A test that needs the test processes to start in Stryker's order sets it to 1.
-// `dryRunTimeoutMinutes` is how long Stryker lets its coverage run take. Exhibit leaves Stryker's
-// default of 5 minutes. A test that needs that run to time out sets a few seconds.
+// `dryRunTimeoutMinutes` is how long Stryker lets its coverage run take. Left out, it is Stryker's
+// default of 5 minutes. The collector sets it from the budget (coverageRunMinutes). A test that
+// needs that run to time out sets a few seconds.
 export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds, seed, logFile, env, concurrency = '50%', dryRunTimeoutMinutes, sample = null }) {
   const dir = await mkdtemp(join(tmpdir(), 'exhibit-stryker-'));
   try {
@@ -929,6 +1005,7 @@ function describeCounts(details) {
     const files = details.left_out_as_tests;
     parts.push(` Not mutated, because the path names a test and settings.mutation_test_files does not match it: ${files.slice(0, LISTED).join(', ')}${files.length > LISTED ? `, and ${files.length - LISTED} more` : ''}. Check that ${files.length === 1 ? 'it holds' : 'they hold'} only test code.`);
   }
+  if (details.nearest_tests) parts.push(` Stryker got the ${details.test_files.length} nearest of the ${details.test_files_reaching} test files that reach the changed files (settings.mutation_nearest_tests), so a mutant that only a test further away would kill counts as survived.`);
   if (details.complete === false) parts.push(` The budget of ${details.budget_seconds} seconds ran out, so this is a sample.`);
   if (details.sample?.not_tested > 0) parts.push(` ${describeSample(details.sample)}`);
   if (details.not_valid > 0) parts.push(` ${details.not_valid} mutants did not compile or broke the code at load, so they do not count.`);
