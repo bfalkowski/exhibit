@@ -253,14 +253,15 @@ test('mutants marked as equivalent in the base policy drop out of a later run, a
   assert.deepEqual(ownEvidence.gaps.map((gap) => gap.type), ['mutation', 'policy-change']);
 });
 
-test('when Stryker fails, here because a test fails on the head, the verdict is error, never meets_policy', async (t) => {
-  // min 0 would pass any catch rate, so only the error can stop meets_policy.
+test('when a test fails on the head, mutation is unknown and the verdict is inconclusive, never error and never meets_policy', async (t) => {
+  // min 0 would pass any catch rate, so only the unknown status can stop meets_policy.
   const fixture = buildRepo(t, { policyText: policy({ min: 0 }), heads: { broken: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': FAILING_TEST } } });
   const run = exhibitCheck(fixture, 'broken');
-  assert.equal(run.status, 2, run.stderr + run.stdout);
+  // Exit code 1, as for needs_person. Exit code 2 would say that Exhibit itself failed.
+  assert.equal(run.status, 1, run.stderr + run.stdout);
   const evidence = JSON.parse(read(fixture.repo, 'evidence.json'));
-  assert.equal(evidence.verdict, 'error');
-  assert.equal(evidence.requirements[0].status, 'error');
+  assert.equal(evidence.verdict, 'inconclusive');
+  assert.equal(evidence.requirements[0].status, 'unknown');
   // The test failed in Stryker's coverage run, so Exhibit ran Stryker a second time, and it failed
   // there again.
   // The gap names the test and both logs.
@@ -273,6 +274,28 @@ test('when Stryker fails, here because a test fails on the head, the verdict is 
   assert.deepEqual(evidence.requirements[0].details.failed_in_first_run.map((failure) => failure.test), ['test/inside.test.js']);
   assert.match(read(fixture.repo, 'mutation/output.log'), /failed/i);
   assert.match(read(fixture.repo, 'mutation/output-again.log'), /failed/i);
+  assert.match(howToFix, /^A test fails on the head, so Stryker stopped before it tested a mutant/);
+
+  // With tests-before-after in the policy too, that requirement fails for the same test, and the
+  // verdict is needs_person: the builder must fix the test. It was error before ticket 495.
+  const both = `version: 3
+settings:
+  test_command: "bun test --timeout=20000 --reporter=junit --reporter-outfile=.exhibit/junit.xml ./test/"
+  test_results: .exhibit/junit.xml
+  mutation_test_files: ["test/*.test.js"]
+  mutation_budget_seconds: 120
+default:
+  risk: medium
+  needs:
+    - tests-before-after
+    - mutation: { min: 0 }
+`;
+  const red = buildRepo(t, { policyText: both, heads: { broken: { 'src/inside.js': NEW_CODE, 'test/inside.test.js': FAILING_TEST } } });
+  const redRun = exhibitCheck(red, 'broken');
+  assert.equal(redRun.status, 1, redRun.stderr + redRun.stdout);
+  const redEvidence = JSON.parse(read(red.repo, 'evidence.json'));
+  assert.equal(redEvidence.verdict, 'needs_person');
+  assert.deepEqual(redEvidence.requirements.map((item) => `${item.type}:${item.status}`), ['tests-before-after:failed', 'mutation:unknown']);
 });
 
 test('a test that fails only on Stryker\'s first run makes Exhibit run Stryker once more, and the test is flaky', async (t) => {
@@ -717,11 +740,11 @@ test('Exhibit runs Stryker once more only when its first run failed a test', asy
   assert.deepEqual(met.flaky_tests, ['test/inside.test.js']);
   assert.deepEqual(met.details.failed_in_first_run, [failure]);
 
-  // Both runs fail a test: error, and the gap names the test.
+  // Both runs fail a test: unknown, not error (ticket 495), and the gap names the test.
   const broken = stand([failedFirstRun, failedFirstRun]);
   const error = await mutationCollector({ runStryker: broken.runStryker })({ params: { min: 0.8 } }, context);
   assert.equal(broken.logs.length, 2);
-  assert.equal(error.status, 'error');
+  assert.equal(error.status, 'unknown');
   assert.match(error.how_to_fix, /test\/inside\.test\.js \(a path in the root is inside\)/);
   assert.equal(error.flaky_tests, undefined);
 
