@@ -1,0 +1,455 @@
+{
+  "exhibit_version": "0.3.1",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "c4c2c1cc85803beb317ef0bc6e51e85433ca8c2f889e5ac00142e09589377e0d"
+  },
+  "repo": "bfalkowski/Building58",
+  "pr": 2471,
+  "base": "9cdc280252fb90b451994fccbab9528c8d687f09",
+  "head": "36e8e67f2fb31eb6b33d4016afdd14a77e463beb",
+  "classification": {
+    "kinds": [
+      "code",
+      "docs",
+      "relay-tests"
+    ],
+    "risk": "medium",
+    "fix": false,
+    "fix_signal": null,
+    "feature": false,
+    "feature_signal": null,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 100,
+    "size_tiers": [],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "failed",
+      "details": {
+        "base": {
+          "passed": 4010,
+          "failed": 0,
+          "skipped": 10,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 4002,
+          "failed": 1,
+          "skipped": 10,
+          "flaky": 1
+        },
+        "failed_on_head": [
+          "relay/test/main-red-rule.test.ts > in a red room a jam naming a failing test is Ready, approved, noted and started first; the others wait in Triage"
+        ],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 2857328
+    },
+    {
+      "type": "tests-kept",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "missing",
+      "details": {
+        "ran_on_base": 4010,
+        "removed": [
+          "relay/test/relay-behind-rollback.test.ts > the poll tries the commit that failed once more, skips it after two failures and takes a newer main",
+          "relay/test/unbuilt-plan.test.ts > a \"Not built\" line with no ticket is refused, and the same line with a ticket is allowed",
+          "relay/test/unbuilt-plan.test.ts > a lowercase word with a digit is not an id",
+          "relay/test/unbuilt-plan.test.ts > each phrase counts, and a line that says nothing of the kind is left alone",
+          "relay/test/unbuilt-plan.test.ts > the review waits, the Dev is told once, and the review starts after the line names a ticket",
+          "relay/test/unbuilt-plan.test.ts > the text the Dev gets names each line",
+          "relay/test/update-limit.test.ts > a commit that failed once is tried again, and one that failed twice is not tried a third time",
+          "relay/test/update-limit.test.ts > with a failing step 3 and a good head, the way goes straight to the head"
+        ],
+        "skipped": []
+      },
+      "author": "builder",
+      "duration_ms": 3
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "skipped",
+      "details": {
+        "reason": "The policy asks for it only on a fix, and this change is not classified as one, so it is not needed. This does not stop meets_policy."
+      },
+      "author": "builder",
+      "duration_ms": 0
+    },
+    {
+      "type": "mutation",
+      "params": {
+        "min": 0.7
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "failed",
+      "details": {
+        "killed": 1,
+        "timeout": 0,
+        "survived": 3,
+        "no_coverage": 14,
+        "not_valid": 0,
+        "ignored": 0,
+        "n": 18,
+        "catch_rate": 0.0556,
+        "interval_95": [
+          0.0014,
+          0.273
+        ],
+        "equivalent": 0,
+        "complete": true,
+        "budget_seconds": 1800,
+        "mutated": [
+          {
+            "path": "relay/api-schemas.ts",
+            "lines": [
+              [
+                59,
+                59
+              ],
+              [
+                110,
+                110
+              ]
+            ]
+          },
+          {
+            "path": "relay/autopilot-plan.ts",
+            "lines": [
+              [
+                294,
+                294
+              ],
+              [
+                345,
+                345
+              ],
+              [
+                473,
+                473
+              ]
+            ]
+          },
+          {
+            "path": "relay/tickets.ts",
+            "lines": [
+              [
+                15,
+                15
+              ],
+              [
+                85,
+                85
+              ],
+              [
+                391,
+                391
+              ],
+              [
+                1248,
+                1249
+              ],
+              [
+                1287,
+                1293
+              ],
+              [
+                1299,
+                1299
+              ],
+              [
+                1310,
+                1311
+              ],
+              [
+                1352,
+                1354
+              ]
+            ]
+          }
+        ],
+        "test_files": [
+          "relay/test/auto-mode-denied.test.ts",
+          "relay/test/autopilot-empty-body.test.ts",
+          "relay/test/autopilot-off-revives.test.ts",
+          "relay/test/autopilot-only-ids.test.ts",
+          "relay/test/autopilot-plan.test.ts",
+          "relay/test/autopilot-start-refused.test.ts",
+          "relay/test/autopilot-update-branch.test.ts",
+          "relay/test/ci-conclusion.test.ts",
+          "relay/test/codeowners.test.ts",
+          "relay/test/conflict-dropped-ask.test.ts",
+          "relay/test/ticket-no-repo.test.ts",
+          "relay/test/tickets.test.ts"
+        ],
+        "test_selection": "reach",
+        "test_files_reaching": 505,
+        "nearest_tests": 12,
+        "output": ".exhibit/mutation/output.log",
+        "sample": {
+          "per_line": 1,
+          "limit": 20,
+          "not_tested": 176
+        },
+        "survivors": [
+          {
+            "file": "relay/autopilot-plan.ts",
+            "line": 345,
+            "column": 81,
+            "line_text": "return skipped.slice(0, 3).map((t) => t.id + ': ' + NO_REPO_WHY).join(' ') + (skipped.length > 3 ? ' And ' + (skipped...",
+            "mutator": "EqualityOperator",
+            "original": "skipped.length > 3",
+            "replacement": "skipped.length >= 3"
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1248,
+            "column": 19,
+            "line_text": "const EDITABLE = ['title', 'body', 'priority', 'kind', 'labels', 'mark', 'holdReason', 'holdUntil', 'container', 'sha...",
+            "mutator": "StringLiteral",
+            "original": "'title'",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1249,
+            "column": 98,
+            "line_text": "const PERSON_ONLY = ['kind', 'labels', 'mark', 'holdReason', 'holdUntil', 'container', 'shapes', 'base', 'wake', 'rep...",
+            "mutator": "StringLiteral",
+            "original": "'base'",
+            "replacement": "\"\""
+          }
+        ],
+        "no_coverage_mutants": [
+          {
+            "file": "relay/api-schemas.ts",
+            "line": 59,
+            "column": 39,
+            "line_text": "heldBack: orNull(S({ description: 'Why nothing starts it by itself: a hold, a design ticket, a proposal, a low-priori...",
+            "mutator": "StringLiteral",
+            "original": "'Why nothing starts it by itself: a hold, a design ticket, a proposal, a low-priority approval over 14 days old, or n...",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/api-schemas.ts",
+            "line": 110,
+            "column": 28,
+            "line_text": "repo: S({ description: 'The person only, on a Triage or Ready ticket: the folder of the git repo to work in. A ticket...",
+            "mutator": "StringLiteral",
+            "original": "'The person only, on a Triage or Ready ticket: the folder of the git repo to work in. A ticket with no repo cannot st...",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 391,
+            "column": 976,
+            "line_text": "return Object.assign({}, ticket, { wakeState: wakeStateOf(channel, ticket, Date.now()), writeError: failed ? writeLin...",
+            "mutator": "LogicalOperator",
+            "original": "task.waitsOn || null",
+            "replacement": "task.waitsOn && null"
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1287,
+            "column": 7,
+            "line_text": "if (body.repo !== undefined) {",
+            "mutator": "ConditionalExpression",
+            "original": "body.repo !== undefined",
+            "replacement": "false"
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1288,
+            "column": 86,
+            "line_text": "const from = typeof body.repo === 'string' ? terminal.expand(clean(body.repo)) : '';",
+            "mutator": "StringLiteral",
+            "original": "''",
+            "replacement": "\"Stryker was here!\""
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1289,
+            "column": 9,
+            "line_text": "if (!from) return [400, { ok: false, error: 'bad_repo', message: 'Name the repo folder to work in.' }];",
+            "mutator": "ConditionalExpression",
+            "original": "!from",
+            "replacement": "true"
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1290,
+            "column": 67,
+            "line_text": "try { want.repo = await tasks.mainCheckout(from); } catch (e) {",
+            "mutator": "BlockStatement",
+            "original": "{ return [400, { ok: false, error: 'bad_repo', message: e.code === 'ENOENT' ? 'There is no folder ' + from + '.' : 'A...",
+            "replacement": "{}"
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1291,
+            "column": 83,
+            "line_text": "return [400, { ok: false, error: 'bad_repo', message: e.code === 'ENOENT' ? 'There is no folder ' + from + '.' : 'A t...",
+            "mutator": "StringLiteral",
+            "original": "'There is no folder '",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1299,
+            "column": 9,
+            "line_text": "if (!(await tasks.hasBranch(want.repo || ticket.repo, want.base))) return [400, { ok: false, error: 'no_base', messag...",
+            "mutator": "ConditionalExpression",
+            "original": "!(await tasks.hasBranch(want.repo || ticket.repo, want.base))",
+            "replacement": "true"
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1310,
+            "column": 9,
+            "line_text": "if (body.repo !== undefined && !open) return notReady(agent, 'repo', state);",
+            "mutator": "ConditionalExpression",
+            "original": "body.repo !== undefined && !open",
+            "replacement": "true"
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1311,
+            "column": 9,
+            "line_text": "if (want.repo && now.base && body.base === undefined && !(await tasks.hasBranch(want.repo, now.base))) return [400, {...",
+            "mutator": "LogicalOperator",
+            "original": "want.repo && now.base && body.base === undefined",
+            "replacement": "want.repo && now.base || body.base === undefined"
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1352,
+            "column": 21,
+            "line_text": "const repoNow = want.repo !== undefined ? want.repo : now.repo;",
+            "mutator": "ConditionalExpression",
+            "original": "want.repo !== undefined",
+            "replacement": "false"
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1353,
+            "column": 9,
+            "line_text": "if (what.includes('title') || what.includes('base') || what.includes('repo')) {",
+            "mutator": "LogicalOperator",
+            "original": "what.includes('title') || what.includes('base') || what.includes('repo')",
+            "replacement": "(what.includes('title') || what.includes('base')) && what.includes('repo')"
+          },
+          {
+            "file": "relay/tickets.ts",
+            "line": 1354,
+            "column": 29,
+            "line_text": "const twin = all.find((t) => t.id !== now.id && t.status !== 'done' && (agent || t.status !== 'rejected') && t.repo =...",
+            "mutator": "ArrowFunction",
+            "original": "(t) => t.id !== now.id && t.status !== 'done' && (agent || t.status !== 'rejected') && t.repo === repoNow && t.title....",
+            "replacement": "() => undefined"
+          }
+        ],
+        "timeout_mutants": [],
+        "test_runner_crash_mutants": [],
+        "equivalent_mutants": []
+      },
+      "author": "builder",
+      "duration_ms": 123242
+    },
+    {
+      "type": "probe",
+      "params": {
+        "name": "openapi",
+        "run": "bun install --frozen-lockfile --ignore-scripts && bun relay/test/run.js relay/test/openapi.test.ts"
+      },
+      "kinds": [
+        "docs"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 1200,
+        "output": ".exhibit/probes/openapi/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 5121
+    },
+    {
+      "type": "probe",
+      "params": {
+        "name": "load",
+        "run": "set -e; base=\"$(git merge-base HEAD origin/main)\"; files=\"$(git diff --name-only --diff-filter=AM \"$base\" HEAD | grep -E '^relay/test/[^/]+[.]test[.]ts$' || true)\"; if [ -z \"$files\" ]; then echo \"No relay test file was added or changed.\"; exit 0; fi; bun install --frozen-lockfile --ignore-scripts > /dev/null; pids=\"\"; for i in 1 2 3; do TEST_SLOTS=0 bun relay/test/run.js $files > \"load-$i.log\" 2>&1 & pids=\"$pids $!\"; done; code=0; for p in $pids; do wait \"$p\" || code=1; done; tail -n 20 load-1.log load-2.log load-3.log; exit $code"
+      },
+      "kinds": [
+        "relay-tests"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 1200,
+        "output": ".exhibit/probes/load/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 243
+    }
+  ],
+  "verdict": "needs_person",
+  "gaps": [
+    {
+      "type": "tests-before-after",
+      "status": "failed",
+      "how_to_fix": "1 test fails on the head, also when run again: relay/test/main-red-rule.test.ts > in a red room a jam naming a failing test is Ready, approved, noted and started first; the others wait in Triage. Fix the change so that it passes, and run exhibit check again."
+    },
+    {
+      "type": "tests-kept",
+      "status": "missing",
+      "how_to_fix": "8 tests that ran on the base are not in the head's results: relay/test/relay-behind-rollback.test.ts > the poll tries the commit that failed once more, skips it after two failures and takes a newer main; relay/test/unbuilt-plan.test.ts > a \"Not built\" line with no ticket is refused, and the same line with a ticket is allowed; relay/test/unbuilt-plan.test.ts > a lowercase word with a digit is not an id; relay/test/unbuilt-plan.test.ts > each phrase counts, and a line that says nothing of the kind is left alone; relay/test/unbuilt-plan.test.ts > the review waits, the Dev is told once, and the review starts after the line names a ticket; relay/test/unbuilt-plan.test.ts > the text the Dev gets names each line; relay/test/update-limit.test.ts > a commit that failed once is tried again, and one that failed twice is not tried a third time; relay/test/update-limit.test.ts > with a failing step 3 and a good head, the way goes straight to the head. Put them back. If the change renamed a test, or the test was right to go, a person must confirm it."
+    },
+    {
+      "type": "mutation",
+      "status": "failed",
+      "how_to_fix": "17 of 18 mutants on the changed lines survived, so the catch rate is 0.06, with the 95% interval 0.00 to 0.27. Exhibit tested a sample of the JavaScript and TypeScript mutants, at most 1 for each changed line and at most 20 in all, so 176 mutants were not tested. The policy's min is 0.7. For each surviving mutant listed in summary.md, add a test that fails on the mutant and passes on the code. A survivor that cannot change what the code does (an equivalent mutant) needs a person to judge it: a person can mark it under equivalent_mutants in the policy, and later runs on the same code then leave it out (spec 9.5)."
+    }
+  ],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 5,
+    "hidden": 0
+  },
+  "flaky_tests": [
+    "relay/test/merge-hold-poll.test.ts > finding a post on the PR reuses the room's one read of its own login"
+  ],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2026-12-31T11:01:12.201Z"
+}

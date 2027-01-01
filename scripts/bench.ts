@@ -11,6 +11,8 @@
 //   bun scripts/bench.ts --test-cache DIR        keeps the test cache in DIR
 //   bun scripts/bench.ts --json                  prints the results and the score as JSON
 //   bun scripts/bench.ts --list                  prints the cases and runs nothing
+//   bun scripts/bench.ts --prepare               builds the commits of each case and runs nothing
+//   bun scripts/bench.ts --stored                scores the stored exhibit of each case and runs nothing
 //
 // It exits 0 when the bench ran, whatever the score, and 2 when it could not run.
 import { readFileSync } from 'node:fs';
@@ -18,11 +20,11 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parseCases, renderReport, score, selectCases } from '../src/bench.ts';
-import { runCases } from '../src/bench-run.ts';
+import { prepareCase, runCases, storedCase } from '../src/bench-run.ts';
 import { describeError, ToolError } from '../src/tool-error.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const USAGE = 'Usage: bun scripts/bench.ts [--cases FILE] [--policy FILE] [--exhibit DIR] [--work DIR] [--out DIR] [--test-cache DIR] [--no-cache] [--jobs N] [--json] [--list] [CASE ...]';
+const USAGE = 'Usage: bun scripts/bench.ts [--cases FILE] [--policy FILE] [--exhibit DIR] [--work DIR] [--out DIR] [--test-cache DIR] [--no-cache] [--jobs N] [--json] [--list] [--prepare] [--stored] [CASE ...]';
 
 export async function bench(argv, { cwd, env, stdout, stderr }) {
   let values;
@@ -30,7 +32,7 @@ export async function bench(argv, { cwd, env, stdout, stderr }) {
   try {
     ({ values, positionals } = parseArgs({
       args: argv,
-      options: { cases: { type: 'string' }, policy: { type: 'string' }, exhibit: { type: 'string' }, work: { type: 'string' }, out: { type: 'string' }, jobs: { type: 'string' }, 'test-cache': { type: 'string' }, 'no-cache': { type: 'boolean' }, json: { type: 'boolean' }, list: { type: 'boolean' } },
+      options: { cases: { type: 'string' }, policy: { type: 'string' }, exhibit: { type: 'string' }, work: { type: 'string' }, out: { type: 'string' }, jobs: { type: 'string' }, 'test-cache': { type: 'string' }, 'no-cache': { type: 'boolean' }, json: { type: 'boolean' }, list: { type: 'boolean' }, prepare: { type: 'boolean' }, stored: { type: 'boolean' } },
       strict: true,
       allowPositionals: true
     }));
@@ -52,12 +54,31 @@ export async function bench(argv, { cwd, env, stdout, stderr }) {
     for (const item of cases) stdout.write(`${item.expect.padEnd(5)}  ${item.id}${item.tags.length > 0 ? `  [${item.tags.join(', ')}]` : ''}${item.bug ? `  ${item.bug.note}` : item.note ? `  ${item.note}` : ''}\n`);
     return;
   }
+  const caseDir = dirname(casesFile);
+  if (values.stored) {
+    // The stored exhibits: what a real run said. Nothing runs, so a case with none is left out.
+    const stored = cases.filter((item) => item.exhibit !== undefined);
+    if (stored.length === 0) throw new ToolError(`no case of this run names a stored exhibit. A case names one with exhibit: FILE.`);
+    const results = [];
+    for (const item of stored) results.push(await storedCase(item, { caseDir }));
+    if (values.json) stdout.write(JSON.stringify({ cases_file: casesFile, stored: true, score: score(results), results }, null, 2) + '\n');
+    else stdout.write(renderReport(results, { title: `Exhibit bench, stored exhibits of ${relative(cwd, casesFile)}` }) + (stored.length < cases.length ? `Left out: ${cases.length - stored.length} ${cases.length - stored.length === 1 ? 'case has' : 'cases have'} no stored exhibit.\n` : ''));
+    return;
+  }
   const exhibitDir = resolve(cwd, values.exhibit ?? ROOT);
   const work = resolve(cwd, values.work ?? '.exhibit/bench/work');
+  if (values.prepare) {
+    // Builds the two commits of each case, so a case file can be checked with no test run.
+    for (const item of cases) {
+      const made = await prepareCase(item, { caseDir, dir: join(work, 'cases', item.id), work, env, policyFile: values.policy === undefined ? null : resolve(cwd, values.policy) });
+      stdout.write(`${item.id}: base ${made.base.slice(0, 7)} (from ${made.source_base.slice(0, 7)}), head ${made.head.slice(0, 7)}, branch ${made.branch}, ${made.files} changed ${made.files === 1 ? 'file' : 'files'}\n`);
+    }
+    return;
+  }
   const out = resolve(cwd, values.out ?? '.exhibit/bench/out');
   const started = performance.now();
   const results = await runCases(cases, {
-    caseDir: dirname(casesFile),
+    caseDir,
     work,
     out,
     jobs,

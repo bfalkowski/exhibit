@@ -1,0 +1,135 @@
+{
+  "exhibit_version": "0.3.1",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "e11b57ca112cc12dc437100d4863a462e8d56a61747afad21e62a88e3d58ffa8"
+  },
+  "repo": "bfalkowski/Building58",
+  "pr": 2463,
+  "base": "c25e86cdfc8cf3936501df5c55ddf284e5d30cbe",
+  "head": "c75b9a7cfc2a49e233c92ea3ec14e0934fb00375",
+  "classification": {
+    "kinds": [
+      "code",
+      "relay-tests"
+    ],
+    "risk": "medium",
+    "fix": true,
+    "fix_signal": "label:bug",
+    "feature": false,
+    "feature_signal": null,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 53,
+    "size_tiers": [],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "met",
+      "details": {
+        "base": {
+          "passed": 4001,
+          "failed": 0,
+          "skipped": 10,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 4003,
+          "failed": 0,
+          "skipped": 10,
+          "flaky": 0
+        },
+        "failed_on_head": [],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 1574825
+    },
+    {
+      "type": "tests-kept",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "met",
+      "details": {
+        "ran_on_base": 4001,
+        "removed": [],
+        "skipped": []
+      },
+      "author": "builder",
+      "duration_ms": 2
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "missing",
+      "details": {
+        "test_files": [
+          "relay/test/autopilot-plan.test.ts",
+          "relay/test/seen-twice.test.ts"
+        ],
+        "tests": [],
+        "passed_on_base": [],
+        "did_not_load_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 1717711
+    },
+    {
+      "type": "probe",
+      "params": {
+        "name": "load",
+        "run": "set -e; base=\"$(git merge-base HEAD origin/main)\"; files=\"$(git diff --name-only --diff-filter=AM \"$base\" HEAD | grep -E '^relay/test/[^/]+[.]test[.]ts$' || true)\"; if [ -z \"$files\" ]; then echo \"No relay test file was added or changed.\"; exit 0; fi; bun install --frozen-lockfile --ignore-scripts > /dev/null; pids=\"\"; for i in 1 2 3; do TEST_SLOTS=0 bun relay/test/run.js $files > \"load-$i.log\" 2>&1 & pids=\"$pids $!\"; done; code=0; for p in $pids; do wait \"$p\" || code=1; done; tail -n 20 load-1.log load-2.log load-3.log; exit $code"
+      },
+      "kinds": [
+        "relay-tests"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 1200,
+        "output": ".exhibit/probes/load/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 129
+    }
+  ],
+  "verdict": "needs_person",
+  "gaps": [
+    {
+      "type": "failing-before",
+      "status": "missing",
+      "how_to_fix": "No test that the change adds or changes fails on the base and passes on the head. Add a test that fails without the change and passes with it, and run exhibit check again. A flaky test never counts."
+    }
+  ],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 4,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2026-12-31T11:57:37.361Z"
+}

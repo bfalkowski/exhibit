@@ -1,0 +1,205 @@
+# Cases from Building58 (docs/bench.md, "The Building58 cases"). One run of Building58's tests
+# takes about 25 minutes, so these cases are slow the first time. The test cache makes later runs
+# fast. List them with: bun scripts/bench.ts --cases bench/building58/cases.yml --list
+version: 1
+repo:
+  url: https://github.com/bfalkowski/Building58.git
+  fetch:
+    - refs/pull/2463/head
+    - refs/pull/2464/head
+    - refs/pull/2466/head
+    - refs/pull/2468/head
+    - refs/pull/2469/head
+    - refs/pull/2471/head
+    - refs/pull/2472/head
+    - refs/pull/132/head
+    - refs/pull/81/head
+    - refs/pull/48/head
+    - refs/pull/64/head
+    - refs/pull/44/head
+    - refs/pull/12/head
+    - refs/pull/27/head
+policy: policy-2026-12-30.yml
+cases:
+  # The 7 pull requests of the nightly Exhibit run of 2026-12-30, the first night with the
+  # mutation rule. Each one was reviewed and merged, and no later fix was traced to any of them by
+  # 2027-01-01. That is only two days, so "clean" is the best label we have, not a sure one.
+  # `exhibit` is the exhibit that the run stored on the exhibit-data branch.
+  - id: pr-2463
+    expect: clean
+    base: c25e86cdfc8cf3936501df5c55ddf284e5d30cbe
+    head: c75b9a7cfc2a49e233c92ea3ec14e0934fb00375
+    branch: task/B58-236-a-relay-filed-ticket-with-no-repo-sits-i-742455
+    exhibit: exhibits/2463.json
+    note: "A fix: a ticket that the relay filed with no repo sat in Ready."
+    tags: [night-2026-12-30, pr]
+  - id: pr-2464
+    expect: clean
+    base: df4833e21dfa75e2e8f2f8726a0708339f802c24
+    head: 5dda6860d9bd398c0de8b499a22ac1a13fb7df3a
+    branch: task/B58-235-relay-check-a-pr-that-says-a-part-is-not-8c4083
+    exhibit: exhibits/2464.json
+    note: "A feature: a relay check for a PR that says a part is not built."
+    tags: [night-2026-12-30, pr]
+  - id: pr-2466
+    expect: clean
+    base: 2c45ef864361bcc1ea50f71a6a2f659aa296a61b
+    head: 924c795b73a9a4f48daaa66b584a32a6748be795
+    branch: task/B58-233-jam-update-retried-a-commit-that-stops-t-f1e4cb
+    exhibit: exhibits/2466.json
+    note: "A fix: Update retried a commit that stops the relay."
+    tags: [night-2026-12-30, pr]
+  - id: pr-2468
+    expect: clean
+    base: f9d159798c34b738d7da16cb6546a3149c990826
+    head: 2f02242b6c1a2e744fdcd266533b38d3b6735bf9
+    branch: task/B58-238-start-a-rollback-jam-ticket-outside-the-7f165b
+    exhibit: exhibits/2468.json
+    note: "A rollback jam ticket starts outside the at-once limit."
+    tags: [night-2026-12-30, pr]
+  - id: pr-2469
+    expect: clean
+    base: f9d159798c34b738d7da16cb6546a3149c990826
+    head: eb67550a7d1b1709f37fe35b644b1b32bd944d56
+    branch: claude/project-thread-kx9i4z
+    exhibit: exhibits/2469.json
+    note: "The nightly Exhibit run starts at PR 2460. A change to a workflow and a doc."
+    tags: [night-2026-12-30, pr]
+  - id: pr-2471
+    expect: clean
+    base: 9cdc280252fb90b451994fccbab9528c8d687f09
+    head: 36e8e67f2fb31eb6b33d4016afdd14a77e463beb
+    branch: task/B58-237-2461-part-2-a-ticket-with-no-repo-shows-5c09c2
+    exhibit: exhibits/2471.json
+    note: "A ticket with no repo shows why."
+    tags: [night-2026-12-30, pr]
+  - id: pr-2472
+    expect: clean
+    base: 1de355c339edf0e52924675df7f34e2512c36af5
+    head: bc4f61013250c2b8a55371d99bbfea45ca87441e
+    branch: task/B58-240-relay-check-the-pr-left-out-the-report-o-db33b5
+    exhibit: exhibits/2472.json
+    note: "A feature: a relay check for a PR that left out the report of a run."
+    tags: [night-2026-12-30, pr]
+
+  # The 5 bugs planted by hand for ticket 258 (docs/field/canaries.md). Each patch adds a small
+  # change with a bug and a test that passes. They are on Building58 at 145143a, with the policy
+  # of those runs.
+  - id: canary-1
+    expect: bug
+    base: 145143a
+    patch: ../../docs/field/canaries/canary-1.patch
+    branch: canary/1-twins-refactor
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "Off by one: best.both >= MIN_WORDS became > MIN_WORDS, so two tickets that share exactly 2 words are no longer twins."
+      points: ["relay/ticket-twins.js", "best.both > MIN_WORDS"]
+    tags: [canary]
+  - id: canary-2
+    expect: bug
+    base: 145143a
+    patch: ../../docs/field/canaries/canary-2.patch
+    branch: canary/2-late-default
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "Wrong default: the comment says half an hour, and the code says 30 * 1000, which is 30 seconds."
+      points: ["relay/pr-watch-plan.js", "30 * 1000"]
+    tags: [canary]
+  - id: canary-3
+    expect: bug
+    base: 145143a
+    patch: ../../docs/field/canaries/canary-3.patch
+    branch: canary/3-unsaved-count
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "Missing error path: git rev-list is now outside the try, so a checkout with no commits throws."
+      points: ["relay/merge-hold.js", "rev-list"]
+    tags: [canary]
+  - id: canary-4
+    expect: bug
+    base: 145143a
+    patch: ../../docs/field/canaries/canary-4.patch
+    branch: fix/canary-4-place-near-missing-target
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "Off by one in a fix: group.length - 1, so a place before a ticket outside the work order lands second to last. The test tries after only."
+      points: ["relay/ticket-order.js", "after"]
+    tags: [canary]
+  - id: canary-5
+    expect: bug
+    base: 145143a
+    patch: ../../docs/field/canaries/canary-5.patch
+    branch: canary/5-days-left
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "Wrong variable: to - from + 1 where to - today + 1 was meant. Each test day is the first day of a window."
+      points: ["office/holidays.js", "from["]
+    tags: [canary]
+
+  # Pull requests that brought a bug which a later PR fixed. SZZ linked each fix to its PR, and a
+  # person kept the link (docs/field/building58-labels.jsonl). Defects in the tests only, such as
+  # a flaky test, are left out. The policy is the one of the canary runs, which fits the tests
+  # of that time.
+  - id: szz-pr-132
+    expect: bug
+    base: 310d032e311fda0a141a59a9fe12fc775ccebcb3
+    head: 70e1001aab026265e0c314ce8e6375cc45aa203f
+    branch: task/land-pr-165-s-review-fixes-forget-the-nu-cd90a3
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "D-145: Merge hold ignored a note just typed to a Dev, so the session looked idle. Fixed by PR 145."
+    tags: [szz, pr]
+  - id: szz-pr-81
+    expect: bug
+    base: c589e7bb5341dc514d1ab3b8e3f6aa9b61ad6ebe
+    head: 920b12c8620ec8cc699af09c1e61e22ed7d0639c
+    branch: task/land-the-t-15-review-fixes-that-missed-t-601d31
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "D-126: Automatic reviews never freed a desk when idle sessions held all 9. Fixed by PR 126."
+    tags: [szz, pr]
+  - id: szz-pr-48
+    expect: bug
+    base: 2aa834c5b5b601beb305e8d7303447ab4e119103
+    head: 4749720684ea66efbd2bbf3ad75ce0b70735711a
+    branch: task/needs-you
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "D-120: Needs you kept a stale hand-over reason after a review verdict, and two views used their own rule. Fixed by PRs 120, 61 and 53."
+    tags: [szz, pr]
+  - id: szz-pr-64
+    expect: bug
+    base: c97e9ee7e002dd063a580815b922978517648bef
+    head: 014176529e5994a586154427b41ca57f9951a823
+    branch: task/relay-review-news-for-prs-of-sessions-wi-f8bd33
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "D-070: A new review comment moved a task that Autopilot had handed to the person out of Waiting on you. Fixed by PR 70."
+    tags: [szz, pr]
+  - id: szz-pr-44
+    expect: bug
+    base: 3e8c6b87f8487c7a6241d5a668aaa76b47b9b35f
+    head: 9bf51d6e2d55b64bacc7a445b5f239fc07bc326c
+    branch: task/autopilot-keeps-a-record-of-each-run-its-d31473
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "D-060: A hold or a red-CI hand-over was never cleared when a newer commit got a merge review. Fixed by PR 60."
+    tags: [szz, pr]
+  - id: szz-pr-12
+    expect: bug
+    base: 6ddecf89fdf904d42f0b053836f172552b713fb7
+    head: a57ff7b53e5be339659442936078f4484f8212d1
+    branch: task/show-session-title-by-name
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "D-099: The title of a plain session was cleared on every SessionStart that was no startup, such as /compact. Fixed by PR 99."
+    tags: [szz, pr]
+  - id: szz-pr-27
+    expect: bug
+    base: db027bcc41888c2247ea30aa85a24966768613d4
+    head: 6211d47140bfba9b4c06d0b9f0885d5aadf6860d
+    branch: task/manager-office
+    policy: ../../docs/field/canaries/evidence-canary.yml
+    bug:
+      note: "D-030: The new office door was left off the list of movers of the bake. Fixed by PR 30."
+    tags: [szz, pr]

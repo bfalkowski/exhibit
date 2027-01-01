@@ -1,0 +1,264 @@
+{
+  "exhibit_version": "0.3.1",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "c4c2c1cc85803beb317ef0bc6e51e85433ca8c2f889e5ac00142e09589377e0d"
+  },
+  "repo": "bfalkowski/Building58",
+  "pr": 2468,
+  "base": "f9d159798c34b738d7da16cb6546a3149c990826",
+  "head": "2f02242b6c1a2e744fdcd266533b38d3b6735bf9",
+  "classification": {
+    "kinds": [
+      "code",
+      "relay-tests"
+    ],
+    "risk": "medium",
+    "fix": false,
+    "fix_signal": null,
+    "feature": false,
+    "feature_signal": null,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 73,
+    "size_tiers": [],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "met",
+      "details": {
+        "base": {
+          "passed": 4010,
+          "failed": 0,
+          "skipped": 10,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 4013,
+          "failed": 0,
+          "skipped": 10,
+          "flaky": 0
+        },
+        "failed_on_head": [],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 1833872
+    },
+    {
+      "type": "tests-kept",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "met",
+      "details": {
+        "ran_on_base": 4010,
+        "removed": [],
+        "skipped": []
+      },
+      "author": "builder",
+      "duration_ms": 3
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "skipped",
+      "details": {
+        "reason": "The policy asks for it only on a fix, and this change is not classified as one, so it is not needed. This does not stop meets_policy."
+      },
+      "author": "builder",
+      "duration_ms": 0
+    },
+    {
+      "type": "mutation",
+      "params": {
+        "min": 0.7
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "failed",
+      "details": {
+        "killed": 2,
+        "timeout": 0,
+        "survived": 0,
+        "no_coverage": 4,
+        "not_valid": 0,
+        "ignored": 0,
+        "n": 6,
+        "catch_rate": 0.3333,
+        "interval_95": [
+          0.0432,
+          0.7773
+        ],
+        "equivalent": 0,
+        "complete": true,
+        "budget_seconds": 1800,
+        "mutated": [
+          {
+            "path": "relay/autopilot.ts",
+            "lines": [
+              [
+                145,
+                146
+              ],
+              [
+                1400,
+                1401
+              ],
+              [
+                1413,
+                1413
+              ]
+            ]
+          },
+          {
+            "path": "relay/rollback-first-plan.ts",
+            "lines": [
+              [
+                1,
+                20
+              ]
+            ]
+          },
+          {
+            "path": "relay/rollback-ticket.ts",
+            "lines": [
+              [
+                12,
+                12
+              ],
+              [
+                123,
+                125
+              ]
+            ]
+          }
+        ],
+        "test_files": [
+          "relay/test/autopilot-api-turn.test.ts",
+          "relay/test/autopilot-at-once.test.ts",
+          "relay/test/autopilot-conflict-back.test.ts",
+          "relay/test/autopilot-conflict-expired.test.ts",
+          "relay/test/autopilot-desks.test.ts",
+          "relay/test/autopilot-needs-dev.test.ts",
+          "relay/test/autopilot-plan.test.ts",
+          "relay/test/autopilot-runs.test.ts",
+          "relay/test/autopilot-stall-back.test.ts",
+          "relay/test/autopilot-start-refused.test.ts",
+          "relay/test/rollback-first-plan.test.ts",
+          "relay/test/rollback-ticket-plan.test.ts"
+        ],
+        "test_selection": "reach",
+        "test_files_reaching": 481,
+        "nearest_tests": 12,
+        "output": ".exhibit/mutation/output.log",
+        "sample": {
+          "per_line": 1,
+          "limit": 20,
+          "not_tested": 44
+        },
+        "survivors": [],
+        "no_coverage_mutants": [
+          {
+            "file": "relay/autopilot.ts",
+            "line": 1400,
+            "column": 91,
+            "line_text": "const rollbackFix = redFix ? null : rollbackFirst.fixOf(await tickets.listAll(channel), (t) => skip.has(t.id) || !!ta...",
+            "mutator": "ArrowFunction",
+            "original": "(t) => skip.has(t.id) || !!tasks.ofTicket(channel, t)",
+            "replacement": "() => undefined"
+          },
+          {
+            "file": "relay/autopilot.ts",
+            "line": 1401,
+            "column": 63,
+            "line_text": "if (!rollbackFirst.startsFirst(openTasks.length, AT_ONCE(), redFix || rollbackFix)) {",
+            "mutator": "ConditionalExpression",
+            "original": "redFix || rollbackFix",
+            "replacement": "false"
+          },
+          {
+            "file": "relay/autopilot.ts",
+            "line": 1413,
+            "column": 120,
+            "line_text": "let next = (redFix && redFix.fix && !skip.has(redFix.fix.id) && redFix.fix) || rollbackFix || plan.nextTicket(all, (t...",
+            "mutator": "ArrowFunction",
+            "original": "(t) => skip.has(t.id) || !!tasks.ofTicket(channel, t)",
+            "replacement": "() => undefined"
+          },
+          {
+            "file": "relay/rollback-ticket.ts",
+            "line": 123,
+            "column": 97,
+            "line_text": "const idsOf = (channel) => new Set(Object.values(recs).filter((r) => r.channel === channel).map((r) => r.ticket));",
+            "mutator": "ArrowFunction",
+            "original": "(r) => r.ticket",
+            "replacement": "() => undefined"
+          }
+        ],
+        "timeout_mutants": [],
+        "test_runner_crash_mutants": [],
+        "equivalent_mutants": []
+      },
+      "author": "builder",
+      "duration_ms": 166966
+    },
+    {
+      "type": "probe",
+      "params": {
+        "name": "load",
+        "run": "set -e; base=\"$(git merge-base HEAD origin/main)\"; files=\"$(git diff --name-only --diff-filter=AM \"$base\" HEAD | grep -E '^relay/test/[^/]+[.]test[.]ts$' || true)\"; if [ -z \"$files\" ]; then echo \"No relay test file was added or changed.\"; exit 0; fi; bun install --frozen-lockfile --ignore-scripts > /dev/null; pids=\"\"; for i in 1 2 3; do TEST_SLOTS=0 bun relay/test/run.js $files > \"load-$i.log\" 2>&1 & pids=\"$pids $!\"; done; code=0; for p in $pids; do wait \"$p\" || code=1; done; tail -n 20 load-1.log load-2.log load-3.log; exit $code"
+      },
+      "kinds": [
+        "relay-tests"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 1200,
+        "output": ".exhibit/probes/load/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 176
+    }
+  ],
+  "verdict": "needs_person",
+  "gaps": [
+    {
+      "type": "mutation",
+      "status": "failed",
+      "how_to_fix": "4 of 6 mutants on the changed lines survived, so the catch rate is 0.33, with the 95% interval 0.04 to 0.78. Exhibit tested a sample of the JavaScript and TypeScript mutants, at most 1 for each changed line and at most 20 in all, so 44 mutants were not tested. The policy's min is 0.7. For each surviving mutant listed in summary.md, add a test that fails on the mutant and passes on the code. A survivor that cannot change what the code does (an equivalent mutant) needs a person to judge it: a person can mark it under equivalent_mutants in the policy, and later runs on the same code then leave it out (spec 9.5)."
+    }
+  ],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 4,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2026-12-31T10:44:45.723Z"
+}

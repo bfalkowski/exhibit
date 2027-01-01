@@ -12,7 +12,7 @@ import { ToolError } from './tool-error.ts';
 export const CASES_VERSION = 1;
 const ID = /^[a-z0-9][a-z0-9._-]*$/;
 const TOP_KEYS = ['version', 'repo', 'policy', 'cases'];
-const CASE_KEYS = ['id', 'expect', 'repo', 'policy', 'base', 'head', 'patch', 'branch', 'note', 'bug', 'tags'];
+const CASE_KEYS = ['id', 'expect', 'repo', 'policy', 'base', 'head', 'patch', 'branch', 'note', 'bug', 'tags', 'exhibit'];
 const REPO_KEYS = ['tree', 'path', 'url', 'fetch'];
 
 // Reads a case file (YAML). `path` is only for the messages. It returns { cases }, each case with
@@ -30,6 +30,7 @@ const REPO_KEYS = ['tree', 'path', 'url', 'fetch'];
 //       branch: fix/x             # the branch name that the fix signals see
 //       bug: { note: "...", points: ["src/cart.js", "total > LIMIT"] }
 //       tags: [tiny]
+//       exhibit: exhibits/x.json  # an exhibit that a real run stored for this case (--stored)
 export function parseCases(text, path = 'cases.yml') {
   let file;
   try {
@@ -66,7 +67,7 @@ export function parseCases(text, path = 'cases.yml') {
     const policy = entry.policy ?? file.policy;
     if (!isText(policy)) bad(`${where}.policy`, 'is missing, and the file has no policy for every case.');
     if ((entry.head === undefined) === (entry.patch === undefined)) bad(where, 'must have head or patch, and not both.');
-    for (const key of ['base', 'head', 'patch', 'branch', 'note']) {
+    for (const key of ['base', 'head', 'patch', 'branch', 'note', 'exhibit']) {
       if (entry[key] !== undefined && !isText(entry[key])) bad(`${where}.${key}`, 'must be text.');
     }
     if (isText(entry.base) && entry.base.startsWith('-')) bad(`${where}.base`, 'must not start with "-".');
@@ -209,7 +210,7 @@ export function renderReport(results, { title = 'Exhibit bench', wallSeconds = n
     if (item.points === true) notes.push('points at the bug');
     if (item.points === false && item.result === 'caught') notes.push('does not point at the bug');
     if (item.reason) notes.push(item.reason);
-    lines.push(`${RESULT_WORDS[item.result].padEnd(11)}  ${item.expect.padEnd(5)}  ${item.id.padEnd(idWidth)}  ${item.verdict.padEnd(verdictWidth)}  ${time(item.seconds).padStart(8)}${item.from_cache ? '  cached' : ''}  ${notes.join('; ')}`.trimEnd());
+    lines.push(`${RESULT_WORDS[item.result].padEnd(11)}  ${item.expect.padEnd(5)}  ${item.id.padEnd(idWidth)}  ${item.verdict.padEnd(verdictWidth)}  ${(item.stored ? 'stored' : time(item.seconds)).padStart(8)}${item.from_cache ? '  cached' : ''}  ${notes.join('; ')}`.trimEnd());
   }
   lines.push('');
   lines.push(`Catch rate: ${rate(totals.catch_rate, 'cases with a bug')}`);
@@ -218,7 +219,8 @@ export function renderReport(results, { title = 'Exhibit bench', wallSeconds = n
   const causes = Object.entries(totals.gaps_on_clean).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   if (causes.length > 0) lines.push(`Gaps on clean cases: ${causes.map(([gap, count]) => `${gap} (${count})`).join(', ')}`);
   lines.push(`Errors: ${totals.errors}`);
-  lines.push(`Run time: ${time(wallSeconds ?? totals.seconds)}${wallSeconds !== null && results.length > 1 ? `, and ${time(totals.seconds)} as the sum of the cases` : ''}`);
+  if (results.every((item) => item.stored)) lines.push('Nothing ran: each line is the exhibit that a real run stored.');
+  else lines.push(`Run time: ${time(wallSeconds ?? totals.seconds)}${wallSeconds !== null && results.length > 1 ? `, and ${time(totals.seconds)} as the sum of the cases` : ''}`);
   return lines.join('\n') + '\n';
 }
 
