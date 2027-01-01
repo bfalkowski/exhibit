@@ -46,3 +46,32 @@ export function leftOutOfSample(list, lineOf, { perLine = null, limit = null } =
 
 // The status that Exhibit's Stryker reporter writes for a mutant that the sample left out.
 export const NOT_SAMPLED = 'NotSampled';
+
+// The plan of one mutant, changed in place so that the mutant runs every test file (spec 9.5,
+// settings.mutation_every_test). `plan` is a Stryker plan of the kind Run, and `tests` is every
+// test file of the coverage run, as [{ id, timeSpentMs }], in the order that Stryker got them.
+//
+// Stryker gives a mutant only the test files whose own process ran the mutant's code. A test can
+// reach the code through a process that it starts, such as a server, and the coverage run does
+// not see that. Such a mutant would get no test, or not the test that kills it. So the mutant gets
+// the test files that ran its code first, then every other one, in the order of `tests`. The run
+// stops at the first test file that fails, so a mutant that a covering test kills costs no more.
+//
+// The time limit grows by the time of the added test files, times `timeoutFactor`, as Stryker
+// counts it for the first ones. Gives back false, and changes nothing, when the plan already runs
+// every test file: a plan with no list of test files does.
+export function planEveryTest(plan, tests, timeoutFactor) {
+  const options = plan.runOptions;
+  if (!options || !Array.isArray(options.testFilter)) return false;
+  const covering = new Set(options.testFilter);
+  const added = tests.filter((test) => !covering.has(test.id));
+  if (added.length === 0) return false;
+  const addedMs = added.reduce((sum, test) => sum + (test.timeSpentMs ?? 0), 0);
+  options.testFilter = [...options.testFilter, ...added.map((test) => test.id)];
+  options.timeout += timeoutFactor * addedMs;
+  // The added test files did not run the mutant's code in their own process, so Stryker cannot
+  // switch the mutant on in a process that is already running.
+  options.reloadEnvironment = true;
+  if (typeof plan.netTime === 'number') plan.netTime += addedMs;
+  return true;
+}

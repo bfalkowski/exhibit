@@ -7,7 +7,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildExhibit, renderSummary } from '../src/check.ts';
 import { checkExhibit } from '../src/exhibit-schema.ts';
-import { leftOutOfSample, shuffleBySeed } from '../src/mutant-order.ts';
+import { leftOutOfSample, planEveryTest, shuffleBySeed } from '../src/mutant-order.ts';
 import { changedLines, coverageRunStop, describeMutation, failedInFirstRun, filesFound, judge, mutationCollector, coverageRunMinutes, nearestTests, readOutcome, runStrykerProcess, strykerPattern, testsByDistance, testsThatReach } from '../src/mutation.ts';
 import { stringify as stringifyYaml } from 'yaml';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
@@ -1278,4 +1278,102 @@ test('the coverage run may take half the budget, and at least 5 minutes', async 
   await mutationCollector({ runStryker })({ params: { min: 0.8 } }, collectorRepo(t, files));
   await mutationCollector({ runStryker })({ params: { min: 0.8 } }, collectorRepo(t, files, slow));
   assert.deepEqual(asked, [5, 15]);
+});
+
+test('planEveryTest gives a mutant every test file, the covering ones first, and leaves a plan with no list alone', () => {
+  const tests = [{ id: 'test/a.test.js', timeSpentMs: 100 }, { id: 'test/b.test.js', timeSpentMs: 200 }, { id: 'test/c.test.js', timeSpentMs: 400 }];
+  const plan = (testFilter) => ({ plan: 'Run', netTime: 200, runOptions: { testFilter, timeout: 1000, reloadEnvironment: false } });
+
+  // Covered by b only: b stays first, then a and c in Stryker's order, and the time limit grows
+  // by 2.5 times the 500 ms of the two added files.
+  const covered: any = plan(['test/b.test.js']);
+  assert.equal(planEveryTest(covered, tests, 2.5), true);
+  assert.deepEqual(covered.runOptions.testFilter, ['test/b.test.js', 'test/a.test.js', 'test/c.test.js']);
+  assert.equal(covered.runOptions.timeout, 1000 + 2.5 * 500);
+  assert.equal(covered.runOptions.reloadEnvironment, true);
+  assert.equal(covered.netTime, 700);
+
+  // Covered by no test file: Stryker would report it as not covered. It gets all three.
+  const unseen: any = plan([]);
+  assert.equal(planEveryTest(unseen, tests, 2.5), true);
+  assert.deepEqual(unseen.runOptions.testFilter, ['test/a.test.js', 'test/b.test.js', 'test/c.test.js']);
+
+  // Refused: a plan with no list already runs every test file, and so does one that has them all.
+  const whole: any = plan(undefined);
+  assert.equal(planEveryTest(whole, tests, 2.5), false);
+  assert.equal(whole.runOptions.testFilter, undefined);
+  assert.equal(whole.runOptions.timeout, 1000);
+  const full: any = plan(['test/c.test.js', 'test/a.test.js', 'test/b.test.js']);
+  assert.equal(planEveryTest(full, tests, 2.5), false);
+  assert.deepEqual(full.runOptions.testFilter, ['test/c.test.js', 'test/a.test.js', 'test/b.test.js']);
+  assert.equal(full.runOptions.reloadEnvironment, false);
+  // A plan with an early result has no run options.
+  assert.equal(planEveryTest({ plan: 'EarlyResult' }, tests, 2.5), false);
+});
+
+// Code that only a second process runs: the test starts src/cli.js and reads what it prints.
+const CHILD_FILES = {
+  'src/sum.js': 'export function sum(a, b) {\n  return a + b;\n}\n',
+  'src/cli.js': "import { sum } from './sum.js';\nconsole.log(sum(Number(process.argv[2]), Number(process.argv[3])));\n",
+  'test/cli.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+test('the command adds', () => {
+  const out = execFileSync(process.execPath, [join(import.meta.dirname, '../src/cli.js'), '2', '3'], { encoding: 'utf8', env: process.env });
+  assert.equal(out.trim(), '5');
+});
+`,
+  // A test file that runs nothing of src/sum.js, so it kills no mutant.
+  'test/other.test.js': "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\ntest('one is one', () => assert.equal(1, 1));\n"
+};
+
+test('with everyTest, a mutant whose code runs only in a process that the test starts is tested and killed', async (t) => {
+  const fixture = buildRepo(t, { heads: { child: CHILD_FILES } });
+  execFileSync('git', ['checkout', '-q', 'child'], { cwd: fixture.repo, env: gitEnv(fixture.home) });
+  const run = async (everyTest) => {
+    const runs = mkdtempSync(join(fixture.home, 'runs-'));
+    const outcome = await runStrykerProcess({ root: fixture.repo, mutate: ['src/sum.js:2-2'], testFiles: ['test/other.test.js', 'test/cli.test.js'], budgetSeconds: 120, seed: 'f'.repeat(40), logFile: join(runs, 'output.log'), env: gitEnv(fixture.home), dryRunTimeoutMinutes: undefined, everyTest });
+    assert.equal(outcome.complete, true, JSON.stringify(outcome));
+    assert.ok(outcome.mutants.length > 0);
+    return [...new Set(outcome.mutants.map((mutant) => mutant.status))];
+  };
+  // Refused: without it, Stryker sees no test file that runs the line, and tests no mutant.
+  assert.deepEqual(await run(false), ['NoCoverage']);
+  // Allowed: with it, each mutant runs both test files, and the one that starts the command fails.
+  assert.deepEqual(await run(true), ['Killed']);
+});
+
+test('settings.mutation_every_test reaches Stryker and the result, and the gap names it when a mutant was not covered', async (t) => {
+  const at = (options, status) => ({ fileName: join(options.root, 'src/inside.js'), location: { start: { line: 2, column: 10 }, end: { line: 2, column: 22 } }, mutatorName: 'EqualityOperator', replacement: 'path !== root', status });
+  const run = async (settings: object, statuses) => {
+    let asked;
+    const runStryker: any = async (options) => {
+      asked = options;
+      return { mutants: statuses.map((status) => at(options, status)), complete: true, timedOut: false, code: 0, signal: null };
+    };
+    const context = collectorRepo(t, { 'src/inside.js': NEW_CODE, 'test/inside.test.js': WEAK_TEST }, { mutation_test_files: ['test/*.test.js'], ...settings });
+    return { result: await mutationCollector({ runStryker })({ params: { min: 0.8 } }, context), asked };
+  };
+
+  // Off: Stryker is not asked for it, the result does not speak of it, and the gap names the
+  // setting, because 2 mutants were not covered.
+  const off = await run({}, ['Killed', 'NoCoverage', 'NoCoverage']);
+  assert.equal(off.asked.everyTest, undefined);
+  assert.equal(off.result.status, 'failed');
+  assert.equal(off.result.details.every_test, undefined);
+  assert.match(off.result.how_to_fix, / 2 of them were not tested, because no test file ran their code in its own process\. When the tests reach the code through a process that they start, such as a server, set settings\.mutation_every_test to true in evidence\.yml, and each mutant then runs every test file\.$/);
+  assert.doesNotMatch(describeMutation(off.result.details), /mutation_every_test/);
+
+  // Off, and every survivor was covered: the gap does not name the setting.
+  const covered = await run({}, ['Killed', 'Survived', 'Survived']);
+  assert.equal(covered.result.status, 'failed');
+  assert.doesNotMatch(covered.result.how_to_fix, /mutation_every_test/);
+
+  // On: Stryker is asked for it, and the result and the summary say so.
+  const on = await run({ mutation_every_test: true }, ['Killed', 'Survived', 'Survived']);
+  assert.equal(on.asked.everyTest, true);
+  assert.equal(on.result.details.every_test, true);
+  assert.doesNotMatch(on.result.how_to_fix, /mutation_every_test/);
+  assert.match(describeMutation(on.result.details), /Each mutant ran every one of the 1 test files that Stryker got, the ones that ran its code first, until one failed \(settings\.mutation_every_test\)\./);
 });

@@ -385,6 +385,13 @@ test('tests-kept is a bare evidence item in a kind, in default and in a size tie
   await refuses(t, 'default:\n  risk: medium\n  needs: [tests-keep]\n', /^evidence\.yml default\.needs\[0\] has the unknown item type "tests-keep"\. The types are tests-before-after, tests-kept, failing-before, mutation, condition-pairs and probe\.$/);
 });
 
+test('settings.mutation_every_test takes true or false', async (t) => {
+  const policy = await readPolicy(folderWith(t, 'version: 3\nsettings:\n  mutation_every_test: true\n'));
+  assert.equal(policy.settings.mutation_every_test, true);
+  await refuses(t, 'settings:\n  mutation_every_test: all\n', /^evidence\.yml settings\.mutation_every_test /);
+  await refuses(t, 'settings:\n  mutation_every_test: 1\n', /^evidence\.yml settings\.mutation_every_test /);
+});
+
 test('settings.mutation_nearest_tests takes a whole number of 1 or more', async (t) => {
   const policy = await readPolicy(folderWith(t, 'version: 3\nsettings:\n  mutation_nearest_tests: 20\n'));
   assert.equal(policy.settings.mutation_nearest_tests, 20);
