@@ -25,6 +25,7 @@
     "pr": { "type": ["integer", "null"], "minimum": 1, "description": "The PR number with --pr, or null." },
     "base": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" },
     "head": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$" },
+    "tests_base": { "type": "string", "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$", "description": "The commit that the base side of the test runs used, when it is not base: the merge base of base and head (spec section 9.3)." },
     "classification": {
       "type": "object",
       "additionalProperties": false,

@@ -179,7 +179,8 @@ async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow, mod
   // The raw folder of the two steps (spec 9.17). The judging step reads it only when its run.json
   // names these two commits, so the results of another change are never judged as this one.
   const raw = mode === 'collect' ? { mode: 'record', dir: join(cwd, RAW_DIR) } : mode === 'judge' ? { mode: 'replay', dir: resolve(cwd, options.results) } : null;
-  if (mode === 'judge') await checkCollectedFor(raw.dir, options.results, { base, head });
+  // The judging step names the commit that the collecting step ran the base tests on.
+  const testsBase = mode === 'judge' ? await checkCollectedFor(raw.dir, options.results, { base, head }) : null;
 
   // The head worktree for probes is made only when a probe asks for it, and removed at the end.
   const headWorktree = worktreeOnDemand(cwd, head);
@@ -193,7 +194,7 @@ async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow, mod
         ? { probe: probeCollector({ cwd, headWorktree, timeoutSeconds, rawDir: raw.dir }), mutation: notCollected, 'condition-pairs': notCollected }
         : { probe: probeCollector({ cwd, headWorktree, timeoutSeconds }) };
     const all = collectors ?? { ...COLLECTORS, ...own };
-    exhibit = await buildExhibit({ cwd, env, policy, policyFile, files, added, lines, pr: refs.pr, fixed, signalsFrom: refs.signalsFrom, repo: options.repo, prNumber: options.pr, base, head, skip, unanswered, raw }, { collectors: all });
+    exhibit = await buildExhibit({ cwd, env, policy, policyFile, files, added, lines, pr: refs.pr, fixed, signalsFrom: refs.signalsFrom, repo: options.repo, prNumber: options.pr, base, head, skip, unanswered, raw, testsBase }, { collectors: all });
   } finally {
     stopOnSignal.off();
     await headWorktree.remove();
@@ -204,7 +205,7 @@ async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow, mod
   if (mode === 'collect') {
     // The exhibit of this step is dropped: only the judging step gives a verdict.
     await mkdir(raw.dir, { recursive: true });
-    await writeFile(join(raw.dir, RAW_RUN), JSON.stringify({ base, head }, null, 2) + '\n');
+    await writeFile(join(raw.dir, RAW_RUN), JSON.stringify({ base, head, ...(exhibit.tests_base ? { tests_base: exhibit.tests_base } : {}) }, null, 2) + '\n');
     stdout.write(`Collected the raw results for ${base.slice(0, 7)}...${head.slice(0, 7)} in ${RAW_DIR}. They hold no verdict. Run exhibit judge to get it.\n`);
     return 0;
   }
@@ -336,7 +337,9 @@ function notFromRaw(type) {
   });
 }
 
-// Stops the judging step when the raw folder is not there, or is for other commits.
+// Stops the judging step when the raw folder is not there, or is for other commits. It gives back
+// the commit that the collecting step ran the base tests on: `tests_base` in run.json, or `base`
+// when run.json has none.
 async function checkCollectedFor(dir, shown, { base, head }) {
   let run;
   try {
@@ -349,6 +352,11 @@ async function checkCollectedFor(dir, shown, { base, head }) {
     const short = (sha) => (typeof sha === 'string' ? sha.slice(0, 7) : 'no commit');
     throw new ToolError(`the results in ${shown} were collected for ${short(run?.base)}...${short(run?.head)}, and this change is ${base.slice(0, 7)}...${head.slice(0, 7)}. Run exhibit collect again on these commits.`);
   }
+  if (run.tests_base === undefined) return base;
+  if (typeof run.tests_base !== 'string' || !/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(run.tests_base)) {
+    throw new ToolError(`${shown}/${RAW_RUN} has a tests_base that is not a commit SHA, so Exhibit cannot tell which commit the base tests ran on. Run exhibit collect again on these commits.`);
+  }
+  return run.tests_base;
 }
 
 // A folder name from a probe name: letters, digits, dot, dash and underscore only, never "." or

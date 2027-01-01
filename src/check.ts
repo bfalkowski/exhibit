@@ -4,7 +4,7 @@ import { conditionPairs, describeConditionPairs } from './condition-pairs.ts';
 import { describeTests, failingBefore } from './failing-before.ts';
 import { describeMutation, mutation } from './mutation.ts';
 import { describeSkip, skipApplies } from './skip.ts';
-import { describeAloneRun, describeBaseError, describeTestsKept, runTestsOnBaseAndHead, runTestsOnBaseWithPrTests, testsBeforeAfter, testsKept } from './test-runs.ts';
+import { describeAloneRun, describeBaseError, describeTestsKept, runTestsOnBaseAndHead, runTestsOnBaseWithPrTests, testsBaseOf, testsBeforeAfter, testsKept } from './test-runs.ts';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const STATUSES = ['met', 'missing', 'failed', 'skipped', 'unknown', 'error'];
@@ -67,6 +67,12 @@ export const COLLECTORS = Object.freeze({
 // It is `inconclusive` when every gap is `unknown`: nothing is missing and nothing failed, but
 // Exhibit could not tell (spec 9.8). One gap of another status makes it `needs_person`.
 //
+// The base side of the test runs uses the merge base of `base` and `head`, the commit where the
+// change's branch started (testsBaseOf in src/test-runs.ts), and `base` when git gives none. When
+// a test run used a commit other than `base`, the exhibit names it in `tests_base`. The policy
+// still comes from `base`. `change.testsBase` gives that commit instead: the judging step passes
+// the one that the collecting step used (spec 9.17).
+//
 // `change.raw` is null, or the raw folder of the two steps (spec 9.17): { mode: 'record', dir }
 // when the run also keeps raw results, and { mode: 'replay', dir } when it reads them and runs no
 // command of the repo.
@@ -83,6 +89,9 @@ export async function buildExhibit(change, { collectors = COLLECTORS, runTests =
   let testRuns;
   const raw = change.raw ?? null;
   const withPrTests = new Map();
+  // The commit for the base side of the test runs, found when the first run asks for it.
+  let testsBase;
+  const baseForTests = () => (testsBase ??= change.testsBase ? Promise.resolve(change.testsBase) : change.cwd ? testsBaseOf(change.cwd, change.base, change.head) : Promise.resolve(change.base));
   const context = {
     cwd: change.cwd,
     env: change.env ?? process.env,
@@ -94,12 +103,12 @@ export async function buildExhibit(change, { collectors = COLLECTORS, runTests =
     equivalentMutants: change.policy?.equivalent_mutants ?? [],
     // null, or { mode, dir }: the raw folder of the collecting and judging steps (spec 9.17).
     raw,
-    testRuns: () => (testRuns ??= runTests({ cwd: change.cwd, base: change.base, head: change.head, settings: change.policy?.settings ?? {}, env: change.env ?? process.env, raw })),
+    testRuns: () => (testRuns ??= baseForTests().then((base) => runTests({ cwd: change.cwd, base, head: change.head, settings: change.policy?.settings ?? {}, env: change.env ?? process.env, raw }))),
     baseWithPrTests: (paths) => {
       const key = paths.join('\0');
       // Each set of paths has runs of its own in the raw folder: base-pr-tests, base-pr-tests-2.
       const name = withPrTests.size === 0 ? 'base-pr-tests' : `base-pr-tests-${withPrTests.size + 1}`;
-      if (!withPrTests.has(key)) withPrTests.set(key, runBaseWithPrTests({ cwd: change.cwd, base: change.base, head: change.head, paths, settings: change.policy?.settings ?? {}, env: change.env ?? process.env, raw: raw ? { ...raw, name } : null }));
+      if (!withPrTests.has(key)) withPrTests.set(key, baseForTests().then((base) => runBaseWithPrTests({ cwd: change.cwd, base, head: change.head, paths, settings: change.policy?.settings ?? {}, env: change.env ?? process.env, raw: raw ? { ...raw, name } : null })));
       return withPrTests.get(key);
     }
   };
@@ -186,6 +195,9 @@ export async function buildExhibit(change, { collectors = COLLECTORS, runTests =
   const onlyUnknown = gaps.length > 0 && gaps.every((gap) => gap.status === 'unknown');
   const verdict = statuses.includes('error') ? 'error' : gaps.length === 0 ? 'meets_policy' : onlyUnknown ? 'inconclusive' : 'needs_person';
 
+  // Set only when a test run asked for its base commit, and that commit is not `base`.
+  const ranOn = testsBase ? await testsBase : change.base;
+
   return {
     exhibit_version: pkg.version,
     policy: change.policyFile,
@@ -193,6 +205,7 @@ export async function buildExhibit(change, { collectors = COLLECTORS, runTests =
     pr: change.prNumber,
     base: change.base,
     head: change.head,
+    ...(ranOn !== change.base ? { tests_base: ranOn } : {}),
     classification: { ...shown, signals_from: change.signalsFrom },
     requirements: collected,
     verdict,
@@ -262,7 +275,9 @@ export function renderSummary(exhibit, { shadow = false, notes = [] } = {}) {
   const skip = describeSkip(exhibit, { enforce: !shadow });
   if (skip.length > 0) lines.push(...skip.flatMap((line) => [line, '']));
   const pr = exhibit.pr === null ? '' : ` PR ${exhibit.pr}${exhibit.repo ? ` in ${exhibit.repo}` : ''}.`;
-  lines.push(`Base ${exhibit.base.slice(0, 7)}, head ${exhibit.head.slice(0, 7)}.${pr}`, '');
+  // The base branch moved on after the change's branch started, so the base tests ran on the start.
+  const testsBase = exhibit.tests_base ? ` The tests of the base ran on ${exhibit.tests_base.slice(0, 7)}, the commit where this change's branch started.` : '';
+  lines.push(`Base ${exhibit.base.slice(0, 7)}, head ${exhibit.head.slice(0, 7)}.${pr}${testsBase}`, '');
 
   lines.push('## The change', '');
   if (c.kinds.length > 0) lines.push(`- Kinds of change: ${c.kinds.join(', ')}.`);
