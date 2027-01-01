@@ -1,0 +1,172 @@
+{
+  "exhibit_version": "0.3.0",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "868a273d189af44a3a41ca0c556f8ff9a34227b2a80d92f6913cf60558d39e8e"
+  },
+  "repo": "bfalkowski/exhibit",
+  "pr": 490,
+  "base": "baf1fa560066594d09b194e52b35762eabf9474f",
+  "head": "deb62d0f1690133e3719401f9b283bb71b63ee7c",
+  "classification": {
+    "kinds": [
+      "docs",
+      "source",
+      "tooling"
+    ],
+    "risk": "high",
+    "fix": true,
+    "fix_signal": "branch:fix/",
+    "feature": false,
+    "feature_signal": null,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 286,
+    "size_tiers": [],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "probe",
+      "params": {
+        "name": "links",
+        "run": "bun scripts/check-links.ts README.md CLAUDE.md docs examples"
+      },
+      "kinds": [
+        "docs"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 600,
+        "output": ".exhibit/probes/links/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 43
+    },
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "source",
+        "tooling"
+      ],
+      "status": "met",
+      "details": {
+        "base": {
+          "passed": 1068,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 1074,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "failed_on_head": [],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 232706
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "source"
+      ],
+      "status": "met",
+      "details": {
+        "test_files": [
+          "test/test-runs.test.ts",
+          "test/tests-base.test.ts"
+        ],
+        "tests": [
+          {
+            "name": "test/test-runs.test.ts > each run of the test command writes its output to a log in .exhibit/tests",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/tests-base.test.ts > a base that is the start of the branch runs the tests there, and the exhibit has no tests_base",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/tests-base.test.ts > a test that another change added to the base branch after the branch started is not a removed test",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/tests-base.test.ts > a test that the change itself removed is still a removed test, and it is the only one named",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/tests-base.test.ts > buildExhibit gives the merge base to both kinds of base run, and only names it when a run used it",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/tests-base.test.ts > exhibit collect records the commit of the base tests, and exhibit judge gives the exhibit of exhibit check",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/tests-base.test.ts > testsBaseOf gives the merge base, and the base itself when git can give none",
+            "on_base": "failed"
+          }
+        ],
+        "passed_on_base": [
+          "test/test-runs.test.ts > Ctrl-C (SIGINT) on exhibit check stops the test command and its children too",
+          "test/test-runs.test.ts > a base run past the time limit gives no error: tests-before-after is judged by the head, and the base counts only tests that finished",
+          "test/test-runs.test.ts > a base run past the time limit keeps the tests that its JUnit file names as finished",
+          "test/test-runs.test.ts > a base that gives no results leaves failing-before missing: it says it cannot check, and runs no more tests",
+          "test/test-runs.test.ts > a head failure that also fails on the base gives unknown and inconclusive, and one that passed on the base gives failed",
+          "test/test-runs.test.ts > a log that Exhibit cannot open is thrown as it is, not read as a command the shell could not find",
+          "test/test-runs.test.ts > a policy with no test command gives missing, so a person must check the tests",
+          "test/test-runs.test.ts > a results path outside the worktree gives error, and Exhibit touches no file there",
+          "test/test-runs.test.ts > a test command that cannot run on the base only: tests-before-after is judged by the head, and keeps the base error",
+          "test/test-runs.test.ts > a test command that is not found gives error, and verdict error",
+          "test/test-runs.test.ts > a test command that writes no JUnit file gives error, and verdict error",
+          "test/test-runs.test.ts > a test that fails on the head gives failed, and the gap names it",
+          "test/test-runs.test.ts > a test that fails on the head still gives failed when the base gives no results",
+          "test/test-runs.test.ts > a test that fails once and then passes is flaky, and does not fail the requirement",
+          "test/test-runs.test.ts > a test that never ends hits the time limit: Exhibit stops it and its children, gives error, and removes the worktrees",
+          "test/test-runs.test.ts > closing the terminal (SIGHUP) on exhibit check stops the test command and its children too",
+          "test/test-runs.test.ts > each side keeps the names of the tests that the JUnit file gave a file for",
+          "test/test-runs.test.ts > every test passing on the head gives met",
+          "test/test-runs.test.ts > kill (SIGTERM) on exhibit check stops the test command and its children too",
+          "test/test-runs.test.ts > putFiles reads a file name with pathspec magic as one file, and still puts a plain file",
+          "test/test-runs.test.ts > tests-kept: a change that deletes a test needs a person, and one that moves the test file does not",
+          "test/test-runs.test.ts > the base and head runs give the base error, not a throw, when only the base cannot run",
+          "test/test-runs.test.ts > the base run does not see the head, or changes in the checkout",
+          "test/test-runs.test.ts > the gap of a second run that fails names the log of that run",
+          "test/test-runs.test.ts > the gap of a test command that fails names the log with its output",
+          "test/test-runs.test.ts > the run of the base with the PR's test files writes its own log, and its gap names it"
+        ],
+        "did_not_load_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 231544
+    }
+  ],
+  "verdict": "meets_policy",
+  "gaps": [],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 3,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2027-01-01T21:03:31.045Z"
+}
