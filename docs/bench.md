@@ -68,25 +68,26 @@ caught       bug    bug-wrong-unit           needs_person     1.3 s  mutation:fa
 caught       bug    bug-lost-catch           needs_person     1.4 s  mutation:failed; points at the bug
 caught       bug    bug-wrong-variable       needs_person     1.5 s  mutation:missing; points at the bug
 caught       bug    bug-removes-test         needs_person     1.4 s  tests-kept:missing, mutation:failed; points at the bug
-ERROR        bug    bug-red-tests            error            1.9 s  tests-before-after:failed, mutation:error
+caught       bug    bug-red-tests            needs_person     2.0 s  tests-before-after:failed, mutation:unknown; points at the bug
 caught       bug    bug-fix-no-test          needs_person     1.5 s  failing-before:missing, mutation:failed; points at the bug
 MISSED       bug    bug-agreed-wrong-answer  meets_policy     1.2 s
 MISSED       bug    bug-untested-input       meets_policy     1.3 s
 
-Catch rate: 5 of 9 cases with a bug (0.56, 95% interval 0.21 to 0.86)
-A gap points at the bug: 5 of 9 cases with a bug that name texts (0.56, 95% interval 0.21 to 0.86)
+Catch rate: 6 of 9 cases with a bug (0.67, 95% interval 0.30 to 0.93)
+A gap points at the bug: 6 of 9 cases with a bug that name texts (0.67, 95% interval 0.30 to 0.93)
 False alarm rate: 0 of 6 clean cases (0.00, 95% interval 0.00 to 0.46)
-Errors: 1
+Errors: 0
 Run time: 19.0 s, and 19.0 s as the sum of the cases
 The exhibit and the summary of each case are in .exhibit/bench/out.
 ```
 
-What the four cases that were not caught say:
+What the three cases that were not caught say:
 
 - `bug-off-by-one`: mutation found the bug. The one survivor is `total > MEMBER_FREE_SHIPPING_FROM` became `total >= MEMBER_FREE_SHIPPING_FROM`, which is the fix. But 4 of 5 mutants were killed, the catch rate is 0.8, and the policy's `min` is 0.8, so the requirement is met. With so few mutants, one survivor is under the bar. `clean-early-return` is the other side of this trade: it passes with 10 of 12, and its two survivors are equivalent mutants. A higher `min` would catch the bug and raise a false alarm on the clean case.
-- `bug-red-tests`: two tests fail on the head, and `tests-before-after` says so. But the verdict is `error`, not `needs_person`, because Stryker stops when a test fails in its first run, and the mutation requirement is then `error`. A change with red tests should get a plain `needs_person`.
 - `bug-agreed-wrong-answer`: the tests assert the wrong answer, so every check agrees with the bug. Only a check from outside the change could see it, such as a hidden probe or a test that a second author writes from the ticket.
 - `bug-untested-input`: the tests kill every mutant on the changed lines. The bug is an input that no test tries, an empty cart. There is no guard in the code, so there is no condition for `condition-pairs` to name.
+
+The first scoreboard had 5 of 9 and one error. `bug-red-tests` got the verdict `error`, because Stryker stops when a test fails in its first run, and the mutation requirement was then `error`. Since ticket 495 that requirement is `unknown`, so the case is caught.
 
 The tiny cases say nothing about false alarms on a real repo. Each clean case here has strong tests and no flaky test. The Building58 cases below are from real pull requests.
 

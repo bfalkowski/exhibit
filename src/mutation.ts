@@ -282,7 +282,12 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
       const secondStop = coverageStop(outcome);
       let what;
       if (failedFirst.length > 0 && secondStop !== null && secondStop.failed.length > 0) {
-        what = `Exhibit ran Stryker twice, and both times a test failed in Stryker's coverage run, the run that records which lines each test reaches. In the first run: ${nameFailures(failedFirst)}. In the second run: ${nameFailures(secondStop.failed)}. Stryker stops on any failed test in its coverage run, so fix the test on the head, or the code it tests.`;
+        // A test of the repo fails on the head in both runs. That is not a failure of Exhibit, so
+        // the requirement is `unknown`, not `error` (ticket 495): Exhibit cannot tell how strong
+        // the tests are until they pass. With tests-before-after in the policy, that requirement
+        // is `failed` for the same tests, and the verdict is needs_person.
+        return fixed('unknown', details,
+          `A test fails on the head, so Stryker stopped before it tested a mutant, and Exhibit has no catch rate. Exhibit ran Stryker twice, and both times a test failed in Stryker's coverage run, the run that records which lines each test reaches. In the first run: ${nameFailures(failedFirst)}. In the second run: ${nameFailures(secondStop.failed)}. Fix the test on the head, or the code it tests, and run exhibit check again. Read ${firstOutput} and ${output}.`);
       } else if (secondStop) {
         what = `Exhibit ran Stryker twice, and both times Stryker stopped in its coverage run, the run that records which lines each test reaches. In the first run, ${nameStop(firstStop)}. In the second run, ${nameStop(secondStop)}. Fix the test on the head, or the code it tests. A coverage run that times out both times often holds a test that never ends.${tooManyTests(firstStop, secondStop, testFiles.length, settings, coverageMinutes)}`;
       } else {
