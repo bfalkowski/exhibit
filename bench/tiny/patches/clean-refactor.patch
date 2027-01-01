@@ -1,0 +1,15 @@
+diff --git a/src/cart.js b/src/cart.js
+index 9f76136..8a02c48 100644
+--- a/src/cart.js
++++ b/src/cart.js
+@@ -9,9 +9,7 @@ export function lineTotal(item) {
+ 
+ // The price of every line together.
+ export function subtotal(items) {
+-  let sum = 0;
+-  for (const item of items) sum += lineTotal(item);
+-  return sum;
++  return items.reduce((sum, item) => sum + lineTotal(item), 0);
+ }
+ 
+ // The cost of shipping for an order with this subtotal.

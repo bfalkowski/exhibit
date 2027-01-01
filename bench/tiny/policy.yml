@@ -1,0 +1,35 @@
+# The policy that the tiny bench cases are checked by (docs/bench.md). The bench puts it into the
+# base commit of each case as evidence.bench.yml.
+version: 3
+
+settings:
+  test_command: "bun test --timeout=20000 --reporter=junit --reporter-outfile=.exhibit/junit.xml ./test/"
+  test_results: .exhibit/junit.xml
+  test_timeout_seconds: 120
+  # A bench case has no PR, so the branch name is the only fix signal.
+  fix_signals: ["branch:fix/"]
+  source_paths: ["src/**"]
+  mutation_test_files: ["test/*.test.js"]
+  mutation_budget_seconds: 120
+
+kinds:
+  code:
+    match: ["src/**", "test/**", "package.json"]
+    risk: medium
+    needs:
+      - tests-before-after
+      - tests-kept
+      - failing-before: { when: [fix] }
+      - mutation: { min: 0.8 }
+      - condition-pairs: { when: [fix] }
+
+  docs:
+    match: ["**/*.md"]
+    risk: low
+    needs:
+      - probe: { name: heading, run: "grep -q '^# ' README.md" }
+
+default:
+  risk: medium
+  needs:
+    - tests-before-after

@@ -1,0 +1,16 @@
+diff --git a/test/cart.test.js b/test/cart.test.js
+index 8ec0ebe..6ff5507 100644
+--- a/test/cart.test.js
++++ b/test/cart.test.js
+@@ -35,3 +35,11 @@ test('0 and a fraction are no quantity', () => {
+   assert.equal(parseQuantity('0'), null);
+   assert.equal(parseQuantity('1.5'), null);
+ });
++
++test('text that is not a number is no quantity', () => {
++  assert.equal(parseQuantity('many'), null);
++});
++
++test('a negative number is no quantity', () => {
++  assert.equal(parseQuantity('-2'), null);
++});

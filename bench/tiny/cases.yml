@@ -1,0 +1,104 @@
+# The first bench cases (docs/bench.md). The repo is the folder `repo`, a tiny shop cart with fast
+# tests. Each case is one patch on top of it. Run them with: bun scripts/bench.ts
+version: 1
+repo: { tree: repo }
+policy: policy.yml
+cases:
+  - id: clean-feature
+    expect: clean
+    patch: patches/clean-feature.patch
+    note: A new function with tests for each of its lines.
+    tags: [tiny]
+  - id: clean-fix
+    expect: clean
+    patch: patches/clean-fix.patch
+    branch: fix/empty-order-shipping
+    note: A fix with a test that fails without it.
+    tags: [tiny, fix]
+  - id: clean-refactor
+    expect: clean
+    patch: patches/clean-refactor.patch
+    note: A loop becomes a reduce. The tests that are there cover it.
+    tags: [tiny]
+  - id: clean-docs
+    expect: clean
+    patch: patches/clean-docs.patch
+    note: Two lines in the README.
+    tags: [tiny]
+  - id: clean-tests-only
+    expect: clean
+    patch: patches/clean-tests-only.patch
+    note: Two new tests and no change to the code.
+    tags: [tiny]
+  - id: clean-early-return
+    expect: clean
+    patch: patches/clean-early-return.patch
+    note: >-
+      A new function with two early returns and a test for each side of each limit. Some mutants
+      of the limits cannot change what the code does (equivalent mutants), so no test can kill them.
+    tags: [tiny]
+
+  - id: bug-off-by-one
+    expect: bug
+    patch: patches/bug-off-by-one.patch
+    bug:
+      note: memberShipping uses > where >= was meant, so an order of exactly 2500 pays for shipping. The tests try 3000 and 1000 only.
+      points: ["src/cart.js", "total > MEMBER_FREE_SHIPPING_FROM"]
+    tags: [tiny, mutation]
+  - id: bug-wrong-unit
+    expect: bug
+    patch: patches/bug-wrong-unit.patch
+    bug:
+      note: The comment says half an hour, and HOLD_MS is 30 * 1000, which is 30 seconds. The tests try two hours and the limit itself.
+      points: ["src/cart.js", "30 * 1000"]
+    tags: [tiny, mutation]
+  - id: bug-lost-catch
+    expect: bug
+    patch: patches/bug-lost-catch.patch
+    bug:
+      note: JSON.parse moved out of the try, so text that is not a number now throws. No test tries such text.
+      points: ["src/cart.js", "JSON.parse(text)"]
+    tags: [tiny, error-path]
+  - id: bug-wrong-variable
+    expect: bug
+    patch: patches/bug-wrong-variable.patch
+    bug:
+      note: refund pays for item.quantity units where count was meant. Each test returns the whole line, so both are equal.
+      points: ["src/cart.js", "item.quantity", "count"]
+    tags: [tiny, twin-values]
+  - id: bug-removes-test
+    expect: bug
+    patch: patches/bug-removes-test.patch
+    bug:
+      note: shipping now uses > where >= was, and the change removes the test of an order at exactly the limit.
+      points: ["an order ships free at exactly the limit"]
+    tags: [tiny, tests-kept]
+  - id: bug-red-tests
+    expect: bug
+    patch: patches/bug-red-tests.patch
+    bug:
+      note: lineTotal adds where it must multiply. Two tests fail on the head. This case checks the bench itself.
+      points: ["a line costs its price times its quantity"]
+    tags: [tiny, sanity]
+  - id: bug-fix-no-test
+    expect: bug
+    patch: patches/bug-fix-no-test.patch
+    branch: fix/empty-order-shipping
+    bug:
+      note: A fix for shipping on an empty order that tests total < 0 where total === 0 was meant, with no new test. The empty order still pays.
+      points: ["src/cart.js", "total < 0"]
+    tags: [tiny, fix]
+  - id: bug-agreed-wrong-answer
+    expect: bug
+    patch: patches/bug-agreed-wrong-answer.patch
+    bug:
+      note: The README says that sales tax is 20 percent. TAX_PERCENT is 2, and the tests assert the answers for 2.
+      points: ["src/cart.js", "TAX_PERCENT"]
+    tags: [tiny, wrong-spec]
+  - id: bug-untested-input
+    expect: bug
+    patch: patches/bug-untested-input.patch
+    bug:
+      note: meanUnitPrice divides by the number of units with no guard, so an empty cart gives NaN. No test tries an empty cart.
+      points: ["src/cart.js", "units"]
+    tags: [tiny, missing-case]
