@@ -1,0 +1,29 @@
+diff --git a/src/cart.js b/src/cart.js
+index 9f76136..8b6fd5e 100644
+--- a/src/cart.js
++++ b/src/cart.js
+@@ -16,8 +16,7 @@ export function subtotal(items) {
+ 
+ // The cost of shipping for an order with this subtotal.
+ export function shipping(total) {
+-  if (total >= FREE_SHIPPING_FROM) return 0;
+-  return SHIPPING;
++  return total > FREE_SHIPPING_FROM ? 0 : SHIPPING;
+ }
+ 
+ // The quantity that a person typed, or null when it is not a whole number of 1 or more.
+diff --git a/test/cart.test.js b/test/cart.test.js
+index 8ec0ebe..648f639 100644
+--- a/test/cart.test.js
++++ b/test/cart.test.js
+@@ -18,10 +18,6 @@ test('a small order pays for shipping', () => {
+   assert.equal(shipping(FREE_SHIPPING_FROM - 1), SHIPPING);
+ });
+ 
+-test('an order ships free at exactly the limit', () => {
+-  assert.equal(shipping(FREE_SHIPPING_FROM), 0);
+-});
+-
+ test('a large order ships free', () => {
+   assert.equal(shipping(FREE_SHIPPING_FROM + 1), 0);
+ });

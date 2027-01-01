@@ -28,7 +28,7 @@ const RAW_PROBES = 'probes';
 // The file in the raw folder that says which commits the results are for.
 const RAW_RUN = 'run.json';
 const usage = (mode) => {
-  const more = `${mode === 'judge' ? ' [--results DIR]' : ''} [--policy FILE] [--shadow]${mode === 'collect' ? '' : ' [--json]'}`;
+  const more = `${mode === 'judge' ? ' [--results DIR]' : ''}${mode === 'check' ? ' [--test-cache DIR]' : ''} [--policy FILE] [--shadow]${mode === 'collect' ? '' : ' [--json]'}`;
   return `Usage: exhibit ${mode} --base REF [--head REF] [--repo owner/name]${more}, or exhibit ${mode} --pr N --repo owner/name${more}`;
 };
 
@@ -178,7 +178,10 @@ async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow, mod
 
   // The raw folder of the two steps (spec 9.17). The judging step reads it only when its run.json
   // names these two commits, so the results of another change are never judged as this one.
-  const raw = mode === 'collect' ? { mode: 'record', dir: join(cwd, RAW_DIR) } : mode === 'judge' ? { mode: 'replay', dir: resolve(cwd, options.results) } : null;
+  // With --test-cache, exhibit check keeps each run of the test command, and reads a kept run in
+  // place of a new one (spec 9.3). The key leaves out the policy file.
+  const testCache = options.testCache === null ? null : { mode: 'cache', dir: resolve(cwd, options.testCache), policyPath: policyFile.path, stats: { read: 0, kept: 0 } };
+  const raw = mode === 'collect' ? { mode: 'record', dir: join(cwd, RAW_DIR) } : mode === 'judge' ? { mode: 'replay', dir: resolve(cwd, options.results) } : testCache;
   // The judging step names the commit that the collecting step ran the base tests on.
   const testsBase = mode === 'judge' ? await checkCollectedFor(raw.dir, options.results, { base, head }) : null;
 
@@ -219,15 +222,18 @@ async function runCheck(argv, { env, cwd, fetch, stdout, collectors, shadow, mod
 
   const code = exitCode(exhibit, { shadow });
   if (options.json) {
-    stdout.write(JSON.stringify({ verdict: exhibit.verdict, exit_code: code, gaps: exhibit.gaps.length, evidence: OUTPUT.evidence, summary: OUTPUT.summary }) + '\n');
+    stdout.write(JSON.stringify({ verdict: exhibit.verdict, exit_code: code, gaps: exhibit.gaps.length, evidence: OUTPUT.evidence, summary: OUTPUT.summary, ...(testCache ? { test_cache: testCache.stats } : {}) }) + '\n');
   } else {
     const gaps = exhibit.gaps.length === 0 ? 'No gaps.' : `${exhibit.gaps.length} ${exhibit.gaps.length === 1 ? 'gap' : 'gaps'}, listed with how to fix ${exhibit.gaps.length === 1 ? 'it' : 'them'} in ${OUTPUT.summary}.`;
     stdout.write(`Verdict: ${exhibit.verdict}. ${gaps}\nWrote ${OUTPUT.evidence} and ${OUTPUT.summary}.\n`);
+    if (testCache) stdout.write(`Test cache: read ${runs(testCache.stats.read)} of the test command from ${options.testCache}, and made and kept ${runs(testCache.stats.kept)}.\n`);
     if (shadow) stdout.write('Shadow mode: nothing waits on this verdict, so the exit code is 0.\n');
     else if (skipApplies(exhibit)) stdout.write(`The PR carries a skip, so the exit code is 0. Reason: ${exhibit.skip.reason}\n`);
   }
   return code;
 }
+
+const runs = (n) => `${n} ${n === 1 ? 'run' : 'runs'}`;
 
 // While the collectors run, a Ctrl-C (SIGINT), a SIGTERM or a closing terminal (SIGHUP) stops
 // Exhibit in a clean way (spec 9.6). A probe, a test run, settings.mutation_setup, Stryker and mutmut each
@@ -484,7 +490,7 @@ function parseOptions(argv, forgeModule, mode = 'check') {
   try {
     ({ values } = parseArgs({
       args: argv,
-      options: { base: { type: 'string' }, head: { type: 'string' }, pr: { type: 'string' }, repo: { type: 'string' }, policy: { type: 'string' }, shadow: { type: 'boolean' }, ...(mode === 'collect' ? {} : { json: { type: 'boolean' } }), ...(mode === 'judge' ? { results: { type: 'string' } } : {}) },
+      options: { base: { type: 'string' }, head: { type: 'string' }, pr: { type: 'string' }, repo: { type: 'string' }, policy: { type: 'string' }, shadow: { type: 'boolean' }, ...(mode === 'collect' ? {} : { json: { type: 'boolean' } }), ...(mode === 'judge' ? { results: { type: 'string' } } : {}), ...(mode === 'check' ? { 'test-cache': { type: 'string' } } : {}) },
       strict: true,
       allowPositionals: false
     }));
@@ -501,5 +507,5 @@ function parseOptions(argv, forgeModule, mode = 'check') {
   } else if (values.base === undefined) {
     throw new ToolError(`give --base REF, the commit the change starts from, such as main, or --pr N. ${USAGE}`);
   }
-  return { base: values.base, head: values.head ?? 'HEAD', pr, repo: values.repo ?? null, policy: policyPath(values.policy ?? DEFAULT_POLICY), policyGiven: values.policy !== undefined, json: values.json === true, results: values.results ?? RAW_DIR };
+  return { base: values.base, head: values.head ?? 'HEAD', pr, repo: values.repo ?? null, policy: policyPath(values.policy ?? DEFAULT_POLICY), policyGiven: values.policy !== undefined, json: values.json === true, results: values.results ?? RAW_DIR, testCache: values['test-cache'] ?? null };
 }

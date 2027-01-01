@@ -1,0 +1,14 @@
+diff --git a/README.md b/README.md
+index 58bd49b..6b98268 100644
+--- a/README.md
++++ b/README.md
+@@ -3,7 +3,8 @@
+ A small cart module that the Exhibit bench uses as its repo (docs/bench.md in Exhibit). Each bench
+ case is a patch on top of these files.
+ 
+-- Prices are in cents.
++- Prices are in cents, as whole numbers.
++- A quantity is a whole number of 1 or more.
+ - An order of 5000 cents or more ships free. Any other order pays 499 cents for shipping.
+ - Sales tax is 20 percent.
+ 

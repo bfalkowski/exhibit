@@ -212,3 +212,27 @@ test('exhibit judge reads the run alone from the collected results, and a record
   assert.deepEqual(gone.requirement.details.failed_on_head, [TIMER]);
   assert.match(gone.requirement.details.alone_run.error, /^the collected results have no run of the test command on the head: tests\/head-alone\.json is not there$/);
 });
+
+test('the test cache keeps the run alone, and a change with other files does not get that kept run', async (t) => {
+  const fixture = buildRepo(t);
+  const cache = join(fixture.repo, '..', 'cache');
+  const cached = async (head) => {
+    const code = await check(['--base', 'start', '--head', head, '--test-cache', cache], options(fixture.repo));
+    return { code, ...readExhibit(fixture.repo), log: readFileSync(aloneLog(fixture.repo), 'utf8') };
+  };
+  const READ = /^Exhibit did not run the test command for this run on the head\. It read the results that an earlier run kept in the test cache/;
+  const first = await cached('busy');
+  assert.equal(first.requirement.status, 'met');
+  assert.doesNotMatch(first.log, READ);
+  // The second check reads the kept run alone, and gives the same result.
+  const second = await cached('busy');
+  assert.match(second.log, READ);
+  assert.equal(second.requirement.status, 'met');
+  assert.deepEqual(second.requirement.details, first.requirement.details);
+  assert.deepEqual(second.evidence.flaky_tests, [TIMER]);
+  // The broken change has other files, so its run alone is made, and the broken test stays failed.
+  const broken = await cached('broken');
+  assert.doesNotMatch(broken.log, READ);
+  assert.equal(broken.requirement.status, 'failed');
+  assert.deepEqual(broken.requirement.details.failed_on_head, [MATH]);
+});
