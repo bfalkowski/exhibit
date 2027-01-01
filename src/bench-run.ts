@@ -146,11 +146,13 @@ async function mirror({ url, fetch = [] }, { work, env }) {
 }
 
 // Runs one case and returns its result line: { id, expect, verdict, result, points, gaps,
-// seconds, reason }. `exhibit` is the command line that starts Exhibit, such as
+// seconds, reason }. With `testCache`, a folder, the check keeps its runs of the test command
+// there and reads the ones that are there already (spec 9.3), and the line also has `test_runs`
+// and `from_cache`. `exhibit` is the command line that starts Exhibit, such as
 // ['bun', '/path/bin/exhibit.ts']. The exhibit, the summary and the output of the check go to
 // `out`/ID, so a person can read why a case got its verdict. A case that cannot be prepared, and
 // a check that writes no exhibit, get the verdict `error` with the reason.
-export async function runCase(item, { caseDir, work, out, exhibit, env = process.env, policyFile = null, clock = () => performance.now() }) {
+export async function runCase(item, { caseDir, work, out, exhibit, env = process.env, policyFile = null, testCache = null, clock = () => performance.now() }) {
   const started = clock();
   const caseOut = join(out, item.id);
   await rm(caseOut, { recursive: true, force: true });
@@ -158,10 +160,13 @@ export async function runCase(item, { caseDir, work, out, exhibit, env = process
   let verdict = 'error';
   let evidence = null;
   let reason = null;
+  let testRuns = null;
   try {
     const prepared = await prepareCase(item, { caseDir, dir: join(work, 'cases', item.id), work, env, policyFile });
-    const args = ['check', '--base', prepared.base, '--head', prepared.branch, '--policy', BENCH_POLICY, '--json'];
-    await command([...exhibit, ...args], { cwd: prepared.repo, env: cleanEnv(env), log: join(caseOut, 'check.log') });
+    const args = ['check', '--base', prepared.base, '--head', prepared.branch, '--policy', BENCH_POLICY, '--json', ...(testCache ? ['--test-cache', testCache] : [])];
+    const { stdout } = await command([...exhibit, ...args], { cwd: prepared.repo, env: cleanEnv(env), log: join(caseOut, 'check.log') });
+    // With the test cache, the check says how many runs of the test command it read and made.
+    testRuns = lastJson(stdout)?.test_cache ?? null;
     for (const name of ['evidence.json', 'summary.md']) {
       await copyFile(join(prepared.repo, '.exhibit', name), join(caseOut, name)).catch(() => {});
     }
@@ -177,19 +182,35 @@ export async function runCase(item, { caseDir, work, out, exhibit, env = process
     reason = error.message;
   }
   const seconds = (clock() - started) / 1000;
-  return { id: item.id, expect: item.expect, verdict, ...outcome(item, verdict, evidence), seconds, ...(reason ? { reason } : {}) };
+  // `from_cache` is true when no run of the test command was made: each one came from the cache.
+  const cache = testRuns ? { test_runs: testRuns, from_cache: testRuns.kept === 0 && testRuns.read > 0 } : {};
+  return { id: item.id, expect: item.expect, verdict, ...outcome(item, verdict, evidence), seconds, ...cache, ...(reason ? { reason } : {}) };
 }
 
-// Runs a command with its output in a log file, and gives back its exit code. A verdict of
-// needs_person makes `exhibit check` exit 1, so an exit code other than 0 is no failure here.
+// The last line of `text` that is a JSON object, or null. `exhibit check --json` prints one.
+function lastJson(text) {
+  for (const line of text.trim().split('\n').reverse()) {
+    try {
+      const value = JSON.parse(line);
+      if (value !== null && typeof value === 'object') return value;
+    } catch { /* not JSON, so try the line before it */ }
+  }
+  return null;
+}
+
+// Runs a command with its output in a log file, and gives back its exit code and what it printed
+// on stdout. A verdict of needs_person makes `exhibit check` exit 1, so an exit code other than 0
+// is no failure here.
 function command(argv, { cwd, env, log }) {
-  return new Promise((done, fail) => {
+  return new Promise<{ code: number | null, stdout: string }>((done, fail) => {
     const stream = createWriteStream(log);
     const child = spawn(argv[0], argv.slice(1), { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stdout.pipe(stream, { end: false });
     child.stderr.pipe(stream, { end: false });
     child.on('error', (error) => fail(new ToolError(`could not start ${argv[0]}: ${error.message}`)));
-    child.on('close', (code) => stream.end(() => done(code)));
+    child.on('close', (code) => stream.end(() => done({ code, stdout })));
   });
 }
 

@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -126,6 +128,9 @@ export async function testsBaseOf(cwd, base, head) {
 // `raw` splits the work into two steps (spec 9.17). With { mode: 'record', dir }, each run of the
 // command also leaves its JUnit file and its exit code in `dir`. With { mode: 'replay', dir }, no
 // command runs and no worktree is made: each run is read from `dir`, and judged in the same way.
+// With { mode: 'cache', dir, policyPath, stats }, `dir` is the test cache (spec 9.3): a run that
+// it holds under the key of its side is read, and any other run is made and kept there. `stats`
+// counts both, as { read, kept }.
 export async function runTestsOnBaseAndHead({ cwd, base, head, settings = {}, env = process.env, raw = null }) {
   const { command, results, timeoutSeconds } = checkSettings(settings);
   let baseTests = null;
@@ -195,22 +200,69 @@ async function runSide({ cwd, sha, side, tag = side, command, results, timeoutSe
     return twoRuns(once, { command, side, log });
   }
   await mkdir(logs, { recursive: true });
-  const folder = await mkdtemp(join(tmpdir(), `exhibit-${tag}-`));
-  try {
+  // The worktree of this side, made when the first run needs it. With the test cache, a side
+  // whose runs are all kept needs none.
+  let folder = null;
+  const worktree = async () => {
+    if (folder !== null) return folder;
+    const made = await mkdtemp(join(tmpdir(), `exhibit-${tag}-`));
+    folder = made;
     try {
-      await run('git', ['worktree', 'add', '--detach', '--quiet', folder, sha], { cwd, encoding: 'utf8' });
+      await run('git', ['worktree', 'add', '--detach', '--quiet', made, sha], { cwd, encoding: 'utf8' });
     } catch (error) {
       const reason = String(error.stderr ?? '').trim().split('\n')[0] || error.message;
       throw new TestRunError('error', `could not make a worktree for the ${side}: ${reason}`, `Exhibit could not make a clean git worktree for the ${side} commit ${sha.slice(0, 7)}: ${reason}. Check that the commit is in the clone, and run exhibit check again.`);
     }
-    if (overlay) await putFiles(folder, overlay);
-    const roots = [folder, await realpath(folder)];
-    // Only the run with the PR's test files can give back a NothingLoaded.
-    const once = (run) => runOnce({ folder, roots, side, command, results, timeoutSeconds, env, log: log(run), mayNotLoad: Boolean(overlay), mayHang, keep: raw ? { dir: raw.dir, name: rawName(run) } : null });
+    if (overlay) await putFiles(made, overlay);
+    return made;
+  };
+  // Only the run with the PR's test files can give back a NothingLoaded.
+  const live = async (run, keep) => {
+    const made = await worktree();
+    return runOnce({ folder: made, roots: [made, await realpath(made)], side, command, results, timeoutSeconds, env, log: log(run), mayNotLoad: Boolean(overlay), mayHang, keep });
+  };
+  try {
+    if (raw?.mode === 'cache') {
+      // The test cache (spec 9.3): a kept run is read, and any other run is made and kept.
+      const dir = join(raw.dir, await cacheKey({ cwd, sha, overlay, command, results, timeoutSeconds, policyPath: raw.policyPath }));
+      const once = async (run) => {
+        const kept = join(dir, RAW_TESTS, `${run}.log`);
+        if (existsSync(join(dir, RAW_TESTS, `${run}.json`))) {
+          if (raw.stats) raw.stats.read += 1;
+          const note = `Exhibit did not run the test command for this run on the ${side}. It read the results that an earlier run kept in the test cache, in ${dir}. The output of that run follows.\n\n`;
+          await writeFile(log(run).file, note + await readFile(kept, 'utf8').catch(() => ''));
+          return replayOnce({ dir, name: run, side, command, results, timeoutSeconds, log: log(run), mayNotLoad: Boolean(overlay), mayHang });
+        }
+        if (raw.stats) raw.stats.kept += 1;
+        // The log goes in first: the run record is what marks a kept run as complete.
+        return live(run, { dir, name: run, log: { from: log(run).file, to: kept } });
+      };
+      return await twoRuns(once, { command, side, log });
+    }
+    const once = (run) => live(run, raw ? { dir: raw.dir, name: rawName(run) } : null);
     return await twoRuns(once, { command, side, log });
   } finally {
-    await removeWorktree(cwd, folder);
+    if (folder !== null) await removeWorktree(cwd, folder);
   }
+}
+
+// Bump this when a change to how Exhibit runs the test command makes the kept runs of the test
+// cache wrong, so every key changes.
+const CACHE_FORMAT = 1;
+
+// The key of one side in the test cache (spec 9.3): a hash of what decides the results of the
+// test command there. That is every file of the commit but the policy file, for the run with the
+// PR's test files each of those files as the head has it, the command, the path of its results,
+// and the time limit. The commit's own SHA is no part of it, so two commits with the same files
+// share their runs. The policy file is left out, so a change to the policy's needs keeps the key.
+async function cacheKey({ cwd, sha, overlay, command, results, timeoutSeconds, policyPath = null }) {
+  const listing = async (commit, paths = []) => {
+    const env = { ...process.env, GIT_LITERAL_PATHSPECS: '1' };
+    const { stdout } = await run('git', ['ls-tree', '-r', '-z', '--full-tree', commit, ...(paths.length > 0 ? ['--', ...paths] : [])], { cwd, env, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    return stdout.split('\0').filter((entry) => entry !== '' && entry.slice(entry.indexOf('\t') + 1) !== policyPath);
+  };
+  const parts = [CACHE_FORMAT, command, results, timeoutSeconds, await listing(sha), overlay ? [overlay.paths, await listing(overlay.sha, overlay.paths)] : null];
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32);
 }
 
 // The first run of one side, and a second run when the first has a failing test. `once(run)`
@@ -256,6 +308,10 @@ async function runOnce({ folder, roots, side, command, results, timeoutSeconds, 
   await rm(file, { force: true });
   await mkdir(dirname(file), { recursive: true });
   const exit = await shell(command, folder, env, timeoutSeconds, log.file);
+  if (keep?.log) {
+    await mkdir(dirname(keep.log.to), { recursive: true });
+    await copyFile(keep.log.from, keep.log.to).catch(() => {});
+  }
   if (keep) await keepRaw(keep, { exit, roots }, file);
   return readRun({ file, roots, exit, side, command, results, timeoutSeconds, log, mayNotLoad, mayHang });
 }
