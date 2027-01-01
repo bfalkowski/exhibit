@@ -24,6 +24,8 @@ This runs the cases in [bench/tiny/cases.yml](../bench/tiny/cases.yml), one at a
 - `bun scripts/bench.ts --exhibit DIR` scores the Exhibit checkout in DIR, in place of this one. Use it to compare `main` with a branch.
 - `bun scripts/bench.ts --cases FILE` runs another case file.
 - `bun scripts/bench.ts --json` prints the results and the score as JSON.
+- `bun scripts/bench.ts --no-cache` runs every test again. Without it, the bench reads the test runs that an earlier run kept (see "Fast runs" below).
+- `bun scripts/bench.ts --test-cache DIR` keeps the test runs in DIR, in place of `.exhibit/bench/test-cache`.
 
 The bench exits 0 when it ran, whatever the score. It exits 2 when it could not run, for example on a bad case file.
 
@@ -132,9 +134,59 @@ To add a tiny case, change the files of `bench/tiny/repo` in a scratch copy, sav
 
 The policy file is the same in both commits, so it is no part of the change. The commits have a fixed author and time, so the same case gives the same commits on every run.
 
+## Fast runs: the test cache
+
+On a repo with slow tests, almost all the time of a check is the test command. On Building58 one run of the tests takes about 25 minutes, and a check runs them on the base and on the head. The other checks take seconds to a few minutes.
+
+So the bench keeps each run of the test command in a test cache, `.exhibit/bench/test-cache`, with `exhibit check --test-cache` (spec section 9.3). The first run of a case makes its test runs. A later run reads them and runs no test. The line of such a case says `cached`.
+
+- The key of a kept run is the files of the commit without the policy file, the test command, the results path and the time limit.
+- Cases on the same base share the base's run. Five cases on one base need 6 test runs, not 10.
+- A change to the policy's needs keeps every key. So `--policy FILE` with another `min`, another requirement or another kind is scored with no test run.
+- Mutation, condition pairs, twin values and probes run each time. They are what most changes to Exhibit touch.
+
+An example with slow tests. This is the tiny policy with `sleep 4 &&` in front of the test command, so one test run takes 4 seconds:
+
+```
+$ bun scripts/bench.ts --policy slow-policy.yml --test-cache slow-cache --jobs 4
+Catch rate: 5 of 9 cases with a bug (0.56, 95% interval 0.21 to 0.86)
+False alarm rate: 0 of 6 clean cases (0.00, 95% interval 0.00 to 0.46)
+Run time: 33.5 s, and 2 min 8 s as the sum of the cases
+
+$ bun scripts/bench.ts --policy slow-policy.yml --test-cache slow-cache --jobs 4
+Run time: 6.2 s, and 22.5 s as the sum of the cases
+```
+
+Then the same policy with `mutation: { min: 0.85 }` in place of `0.8`. No test runs, and the score is there in 6 seconds:
+
+```
+$ bun scripts/bench.ts --policy slow-policy-85.yml --test-cache slow-cache --jobs 4
+FALSE ALARM  clean  clean-early-return       needs_person     1.7 s  cached  mutation:failed
+caught       bug    bug-off-by-one           needs_person     1.8 s  cached  mutation:failed; points at the bug
+Catch rate: 6 of 9 cases with a bug (0.67, 95% interval 0.30 to 0.93)
+False alarm rate: 1 of 6 clean cases (0.17, 95% interval 0.00 to 0.64)
+Run time: 6.3 s, and 22.9 s as the sum of the cases
+```
+
+The higher `min` catches one more bug and raises one false alarm, as the first scoreboard said it would.
+
+### What a cached run shows
+
+- A change to the policy's needs, kinds, sizes and limits.
+- A change to the code that judges the test results: `tests-before-after`, `tests-kept` and `failing-before`.
+- A change to mutation, condition pairs, twin values, lost error paths and probes, which all run again.
+
+### What a cached run does not show
+
+- **A change to how the tests run.** Another test command, results path or time limit gives another key, so the tests run again and the bench is slow once. A change inside Exhibit to how it runs the command, such as the env or the rule for a second run, does not change the key. After such a change, use `--no-cache` or a new `--test-cache` folder.
+- **Tests that fail by chance.** A kept run is one sample. A test that failed by chance on that run fails on every later run from the cache, and one that passed by chance always passes. So the cached score says nothing about how often a real check gives a false alarm from a flaky test. On Building58 that is a large share of the false alarms, so measure it with runs that make the tests again.
+- **A test that reads the policy file.** The key leaves the policy file out. Exhibit's own test suite reads `evidence.yml`, for example. For such a repo, a change to that file needs `--no-cache`.
+- **The machine and the day.** The key does not hold the machine, the env, the date, the network or the packages that the test command installs.
+
+Use the cache to try ideas many times a day. Before a number goes into a decision, run the bench once with `--no-cache`.
+
 ## What the bench does not show yet
 
-- It runs every test of a case each time. That is fast on the tiny repo and too slow on a repo such as Building58, where one test run takes about 25 minutes. A cache of test results is the next step.
 - It has no cases from real pull requests yet.
 - A case has no pull request, so Exhibit sees no title, body or labels. Only the branch name can mark a fix.
 - It does not plant bugs by itself. A person writes each case.

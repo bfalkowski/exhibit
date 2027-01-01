@@ -246,6 +246,31 @@ test('a real run on the tiny repo passes a clean case, catches a bug and points 
   assert.match(readFileSync(join(dir, '.exhibit/bench/out/bug-wrong-unit/summary.md'), 'utf8'), /30 \* 1000/);
 });
 
+test('a second run of the bench reads every test run from the test cache, and gives the same results', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'exhibit-bench-cache-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'home'));
+  const run = async (...more) => {
+    let stdout = '';
+    await bench(['--json', '--jobs', '2', 'clean-fix', 'bug-removes-test', ...more], { cwd: dir, env: gitEnv(join(dir, 'home')), stdout: { write: (text) => { stdout += text; } }, stderr: { write: () => {} } });
+    return JSON.parse(stdout).results;
+  };
+  const shown = (results) => results.map((item) => [item.id, item.verdict, item.result, item.gaps]);
+  const first = await run();
+  assert.deepEqual(first.map((item) => item.from_cache), [false, false]);
+  const second = await run();
+  assert.deepEqual(second.map((item) => item.from_cache), [true, true]);
+  // clean-fix: the base, the head, and the base with its test file twice. bug-removes-test: two.
+  assert.deepEqual(second.map((item) => item.test_runs), [{ read: 4, kept: 0 }, { read: 2, kept: 0 }]);
+  assert.deepEqual(shown(second), shown(first));
+  assert.deepEqual(shown(first), [['clean-fix', 'meets_policy', 'passed', []], ['bug-removes-test', 'needs_person', 'caught', ['tests-kept:missing', 'mutation:failed']]]);
+  // The control: with --no-cache, nothing is read from the cache that is there.
+  const plain = await run('--no-cache');
+  assert.deepEqual(plain.map((item) => [item.from_cache, item.test_runs]), [[undefined, undefined], [undefined, undefined]]);
+  assert.deepEqual(shown(plain), shown(first));
+  await assert.rejects(run('--no-cache', '--test-cache', 'x'), /--no-cache and --test-cache do not go together/);
+});
+
 test('the bench refuses a case name that is not in the file, and a bad --jobs', async () => {
   const io = { cwd: ROOT, env: process.env, stdout: { write: () => {} }, stderr: { write: () => {} } };
   await assert.rejects(bench(['no-such-case'], io), (error) => error instanceof ToolError && /"no-such-case" names no case/.test(error.message));

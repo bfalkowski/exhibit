@@ -7,6 +7,8 @@
 //   bun scripts/bench.ts --policy FILE           uses this policy for every case
 //   bun scripts/bench.ts --exhibit DIR           scores the Exhibit checkout in DIR, not this one
 //   bun scripts/bench.ts --jobs 4                runs 4 cases at a time
+//   bun scripts/bench.ts --no-cache              runs every test again, with no test cache
+//   bun scripts/bench.ts --test-cache DIR        keeps the test cache in DIR
 //   bun scripts/bench.ts --json                  prints the results and the score as JSON
 //   bun scripts/bench.ts --list                  prints the cases and runs nothing
 //
@@ -20,7 +22,7 @@ import { runCases } from '../src/bench-run.ts';
 import { describeError, ToolError } from '../src/tool-error.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const USAGE = 'Usage: bun scripts/bench.ts [--cases FILE] [--policy FILE] [--exhibit DIR] [--work DIR] [--out DIR] [--jobs N] [--json] [--list] [CASE ...]';
+const USAGE = 'Usage: bun scripts/bench.ts [--cases FILE] [--policy FILE] [--exhibit DIR] [--work DIR] [--out DIR] [--test-cache DIR] [--no-cache] [--jobs N] [--json] [--list] [CASE ...]';
 
 export async function bench(argv, { cwd, env, stdout, stderr }) {
   let values;
@@ -28,13 +30,14 @@ export async function bench(argv, { cwd, env, stdout, stderr }) {
   try {
     ({ values, positionals } = parseArgs({
       args: argv,
-      options: { cases: { type: 'string' }, policy: { type: 'string' }, exhibit: { type: 'string' }, work: { type: 'string' }, out: { type: 'string' }, jobs: { type: 'string' }, json: { type: 'boolean' }, list: { type: 'boolean' } },
+      options: { cases: { type: 'string' }, policy: { type: 'string' }, exhibit: { type: 'string' }, work: { type: 'string' }, out: { type: 'string' }, jobs: { type: 'string' }, 'test-cache': { type: 'string' }, 'no-cache': { type: 'boolean' }, json: { type: 'boolean' }, list: { type: 'boolean' } },
       strict: true,
       allowPositionals: true
     }));
   } catch (error) {
     throw new ToolError(`${error.message}. ${USAGE}`);
   }
+  if (values['no-cache'] && values['test-cache'] !== undefined) throw new ToolError('--no-cache and --test-cache do not go together.');
   const jobs = values.jobs === undefined ? 1 : Number(values.jobs);
   if (!Number.isInteger(jobs) || jobs < 1) throw new ToolError(`--jobs must be a whole number of 1 or more, not "${values.jobs}".`);
   const casesFile = resolve(cwd, values.cases ?? join(ROOT, 'bench/tiny/cases.yml'));
@@ -60,8 +63,9 @@ export async function bench(argv, { cwd, env, stdout, stderr }) {
     jobs,
     env,
     exhibit: [process.execPath, join(exhibitDir, 'bin/exhibit.ts')],
+    testCache: values['no-cache'] ? null : resolve(cwd, values['test-cache'] ?? '.exhibit/bench/test-cache'),
     policyFile: values.policy === undefined ? null : resolve(cwd, values.policy),
-    onResult: (item) => stderr.write(`bench: ${item.id}: ${item.verdict} (${item.result}) after ${item.seconds.toFixed(1)} s\n`)
+    onResult: (item) => stderr.write(`bench: ${item.id}: ${item.verdict} (${item.result}) after ${item.seconds.toFixed(1)} s${item.from_cache ? ', with every test run from the cache' : ''}\n`)
   });
   const wallSeconds = (performance.now() - started) / 1000;
   if (values.json) stdout.write(JSON.stringify({ cases_file: casesFile, exhibit: exhibitDir, score: score(results), wall_seconds: wallSeconds, results }, null, 2) + '\n');
