@@ -1,0 +1,177 @@
+{
+  "exhibit_version": "0.3.0",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "868a273d189af44a3a41ca0c556f8ff9a34227b2a80d92f6913cf60558d39e8e"
+  },
+  "repo": "bfalkowski/exhibit",
+  "pr": 503,
+  "base": "f98074fddfd9ec5b5ce329134590f27b4d7d6692",
+  "head": "62c543e60f706a2087acefb33e5235e626e1e596",
+  "classification": {
+    "kinds": [
+      "docs",
+      "source",
+      "tooling"
+    ],
+    "risk": "high",
+    "fix": true,
+    "fix_signal": "branch:fix/",
+    "feature": false,
+    "feature_signal": null,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 60,
+    "size_tiers": [],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "probe",
+      "params": {
+        "name": "links",
+        "run": "bun scripts/check-links.ts README.md CLAUDE.md docs examples"
+      },
+      "kinds": [
+        "docs"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 600,
+        "output": ".exhibit/probes/links/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 44
+    },
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "source",
+        "tooling"
+      ],
+      "status": "met",
+      "details": {
+        "base": {
+          "passed": 1107,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 1107,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "failed_on_head": [],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 249181
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "source"
+      ],
+      "status": "met",
+      "details": {
+        "test_files": [
+          "test/mutation.test.ts"
+        ],
+        "tests": [
+          {
+            "name": "test/mutation.test.ts > Exhibit runs Stryker once more only when its first run failed a test",
+            "on_base": "failed"
+          },
+          {
+            "name": "test/mutation.test.ts > when a test fails on the head, mutation is unknown and the verdict is inconclusive, never error and never meets_policy",
+            "on_base": "failed"
+          }
+        ],
+        "passed_on_base": [
+          "test/mutation.test.ts > Exhibit runs Stryker once more when its coverage run timed out or gave an error, and names the cause",
+          "test/mutation.test.ts > Stryker gets only the matched test files that it can run, so a Python file in mutation_test_files does not reach it",
+          "test/mutation.test.ts > Stryker's own timeout of its coverage run shows in the outcome as a timeout, not as a budget stop",
+          "test/mutation.test.ts > a Stryker run that crashes, or exits before it is done, gives error through exhibit check",
+          "test/mutation.test.ts > a change that takes a call out of a try with a catch needs a person, though every mutant is killed",
+          "test/mutation.test.ts > a change to code in a language with no adapter is skipped, also for Vue and shell, and a change to docs is still met",
+          "test/mutation.test.ts > a change with a weak test needs a person, with the surviving mutants listed, and the same change with a strong test meets the policy",
+          "test/mutation.test.ts > a changed file whose path holds glob characters is mutated like any other",
+          "test/mutation.test.ts > a code file that counts as a test only by its name is listed as not mutated, and one that the test globs match is not listed",
+          "test/mutation.test.ts > a coverage run that timed out twice with many test files names settings.mutation_nearest_tests",
+          "test/mutation.test.ts > a failing mutation_setup gives error and its log",
+          "test/mutation.test.ts > a mark holds only for the same file, line text, mutator, code and replacement, and never for a killed mutant",
+          "test/mutation.test.ts > a marked mutant that survived, or that no test reached, does not count, and is listed apart with the reason",
+          "test/mutation.test.ts > a partial run or a run that stopped does not list marks that matched no mutant",
+          "test/mutation.test.ts > a partial run tests mutants from every changed file, in an order that the seed fixes",
+          "test/mutation.test.ts > a partial run that the budget stopped is judged on its sample",
+          "test/mutation.test.ts > a run is complete when the done line is there and Stryker exited 0, or the budget ran out after the done line",
+          "test/mutation.test.ts > a sample is named in the details and in the gap, and a run of every mutant has no such field",
+          "test/mutation.test.ts > a status that Exhibit does not know throws, so an upgrade cannot count mutants wrong",
+          "test/mutation.test.ts > a test file whose process dies in Stryker's first coverage run makes Exhibit run Stryker once more, and the gap is gone",
+          "test/mutation.test.ts > a test process of a Stryker run cannot see the name of the reporter's file",
+          "test/mutation.test.ts > a test that fails only on Stryker's first run makes Exhibit run Stryker once more, and the test is flaky",
+          "test/mutation.test.ts > after a complete run, details list the marks for a mutated file that matched no mutant",
+          "test/mutation.test.ts > after a partial run the lower bound of the interval decides, and after a complete run the catch rate does",
+          "test/mutation.test.ts > changedLines gives the added and changed lines of the head, and leaves out deleted files and pure deletions",
+          "test/mutation.test.ts > coverageRunStop reads a timeout or an error of Stryker's coverage run from its log",
+          "test/mutation.test.ts > exhibit check with mutation_per_line and mutation_limit tests a sample, and says how many mutants it left out",
+          "test/mutation.test.ts > failedInFirstRun reads the failed test files from Stryker's log",
+          "test/mutation.test.ts > filesFound reads how many files Stryker found to mutate from its log",
+          "test/mutation.test.ts > leftOutOfSample keeps the first mutants of each line, up to the limit, and leaves the rest out",
+          "test/mutation.test.ts > mutants marked as equivalent in the base policy drop out of a later run, also when their lines move",
+          "test/mutation.test.ts > nearestTests keeps the test files that the change changed, then the nearest, and leaves out the rest",
+          "test/mutation.test.ts > planEveryTest gives a mutant every test file, the covering ones first, and leaves a plan with no list alone",
+          "test/mutation.test.ts > settings.mutation_every_test reaches Stryker and the result, and the gap names it when a mutant was not covered",
+          "test/mutation.test.ts > shuffleBySeed keeps every item, and the seed fixes the order",
+          "test/mutation.test.ts > strykerPattern leaves a plain path as it is, and makes each glob character match only itself",
+          "test/mutation.test.ts > summary.md lists the marked mutants apart, with the reason",
+          "test/mutation.test.ts > summary.md lists the marks that matched no mutant, so a person can fix or remove them",
+          "test/mutation.test.ts > testsByDistance counts the steps from a test file to a changed file, and leaves out a test that does not reach it",
+          "test/mutation.test.ts > testsThatReach follows relative imports and requires, and file names in strings",
+          "test/mutation.test.ts > the budget stops Stryker and every process it started",
+          "test/mutation.test.ts > the collector does not run Stryker when nothing can be mutated, or the policy cannot say how",
+          "test/mutation.test.ts > the coverage run may take half the budget, and at least 5 minutes",
+          "test/mutation.test.ts > timeouts count as killed, mutants with no coverage as survived and listed apart, and mutants that do not compile do not count",
+          "test/mutation.test.ts > twin values: a test that asks only where the wrong name and the right value are equal makes a met requirement missing",
+          "test/mutation.test.ts > when Stryker finds every file of the change, the run is judged as before",
+          "test/mutation.test.ts > when Stryker finds fewer files than the change has, the requirement is an error",
+          "test/mutation.test.ts > when every mutant that would count is marked, the requirement is met and says why",
+          "test/mutation.test.ts > when the globs match only Python files, the gap says that Stryker needs JavaScript or TypeScript test files",
+          "test/mutation.test.ts > with a sample, Stryker tests at most one mutant for each line and at most the limit, the same ones for the same seed",
+          "test/mutation.test.ts > with everyTest, a mutant whose code runs only in a process that the test starts is tested and killed",
+          "test/mutation.test.ts > with settings.mutation_nearest_tests, Stryker gets only the nearest test files, and the result says so"
+        ],
+        "did_not_load_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 246116
+    }
+  ],
+  "verdict": "meets_policy",
+  "gaps": [],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 3,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2027-01-01T22:02:39.204Z"
+}
