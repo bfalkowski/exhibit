@@ -249,7 +249,9 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
   const mutate = files.flatMap(({ path, lines }) => lines.map(([from, to]) => `${strykerPattern(path)}:${from}-${to}`));
   const sample = sampleOf(settings);
   const coverageMinutes = coverageRunMinutes(budgetSeconds);
-  const run = (log) => runStryker({ root, mutate, testFiles, budgetSeconds, seed, logFile: join(outDir, log), env, dryRunTimeoutMinutes: coverageMinutes, ...(sample ? { sample } : {}) });
+  // settings.mutation_every_test: each mutant runs every one of these test files (spec 9.5).
+  const everyTest = settings.mutation_every_test === true;
+  const run = (log) => runStryker({ root, mutate, testFiles, budgetSeconds, seed, logFile: join(outDir, log), env, dryRunTimeoutMinutes: coverageMinutes, ...(sample ? { sample } : {}), ...(everyTest ? { everyTest } : {}) });
   const firstOutput = `${MUTATION_DIR}/output.log`;
   let outcome = await run('output.log');
   let output = firstOutput;
@@ -305,6 +307,7 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
     testFiles,
     testSelection: reaching.length > 0 ? 'reach' : 'all',
     ...(picked.nearest_tests ? { nearestTests: picked } : {}),
+    ...(everyTest ? { everyTest } : {}),
     output,
     ...firstRunDetails
   };
@@ -515,6 +518,7 @@ export function judge(runResult, min, marks = []) {
     test_files: runResult.testFiles,
     test_selection: runResult.testSelection,
     ...(runResult.nearestTests ?? {}),
+    ...(runResult.everyTest ? { every_test: true } : {}),
     output: runResult.output,
     ...(runResult.sample ? { sample: runResult.sample } : {}),
     ...(runResult.mutmut ? { mutmut: runResult.mutmut } : {}),
@@ -545,7 +549,13 @@ export function judge(runResult, min, marks = []) {
   const crashHelp = `mutmut's test runner crashed on ${crashes} of the mutants that survived, and summary.md lists them apart. Read the mutmut log named in details.mutmut, fix the cause, and run exhibit check again.`;
   const testHelp = 'For each surviving mutant listed in summary.md, add a test that fails on the mutant and passes on the code. A survivor that cannot change what the code does (an equivalent mutant) needs a person to judge it: a person can mark it under equivalent_mutants in the policy, and later runs on the same code then leave it out (spec 9.5).';
   const onlyCrashes = crashes > 0 && n - killed - timeout === crashes;
-  const survivorsHelp = onlyCrashes ? crashHelp : crashes > 0 ? `${testHelp} ${crashHelp}` : testHelp;
+  // A mutant that no test file ran in its own process was not tested at all. A test that starts
+  // another process, such as a server, can still run that code, so the gap names the setting.
+  const unseen = details.no_coverage;
+  const unseenHelp = unseen > 0 && !details.every_test
+    ? ` ${unseen} of them ${unseen === 1 ? 'was' : 'were'} not tested, because no test file ran ${unseen === 1 ? 'its' : 'their'} code in its own process. When the tests reach the code through a process that they start, such as a server, set settings.mutation_every_test to true in evidence.yml, and each mutant then runs every test file.`
+    : '';
+  const survivorsHelp = (onlyCrashes ? crashHelp : crashes > 0 ? `${testHelp} ${crashHelp}` : testHelp) + unseenHelp;
   if (complete ? rate >= min : low >= min) return { status: 'met', details };
   if (complete || high < min) {
     return { status: 'failed', details, how_to_fix: `${shown} The policy's min is ${min}. ${survivorsHelp}` };
@@ -798,6 +808,10 @@ async function isFile(path) {
   }
 }
 
+// Stryker's timeoutFactor: a mutant may take this many times the normal time of its test files.
+// Exhibit's reporter uses it for the test files that settings.mutation_every_test adds.
+const TIMEOUT_FACTOR = 2.5;
+
 // Runs Stryker on Bun in `root` on the `mutate` ranges, such as "src/a.js:3-5", with Exhibit's Bun
 // test runner on `testFiles`, and per-test coverage. The runner runs each test file with bun test
 // in a process of its own (src/bun-test-runner.ts), and per-test coverage records which test files
@@ -821,10 +835,13 @@ async function isFile(path) {
 //
 // `concurrency` is how many test processes Stryker runs at once. It is half the cores unless a
 // caller sets it. A test that needs the test processes to start in Stryker's order sets it to 1.
+// With `everyTest`, each mutant that Stryker tests runs every test file of `testFiles`, the ones
+// that ran its code first, and not only those (settings.mutation_every_test, spec 9.5). A mutant
+// whose code no test file ran in its own process is then tested too, and is no longer NoCoverage.
 // `dryRunTimeoutMinutes` is how long Stryker lets its coverage run take. Left out, it is Stryker's
 // default of 5 minutes. The collector sets it from the budget (coverageRunMinutes). A test that
 // needs that run to time out sets a few seconds.
-export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds, seed, logFile, env, concurrency = '50%', dryRunTimeoutMinutes, sample = null }) {
+export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds, seed, logFile, env, concurrency = '50%', dryRunTimeoutMinutes, sample = null, everyTest = false }) {
   const dir = await mkdtemp(join(tmpdir(), 'exhibit-stryker-'));
   try {
     const resultsFile = join(dir, 'mutants.jsonl');
@@ -851,7 +868,7 @@ export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds
       // times the normal time plus 15 seconds, leave room for a busy machine. A real endless
       // loop still ends as a timeout, only later.
       concurrency,
-      timeoutFactor: 2.5,
+      timeoutFactor: TIMEOUT_FACTOR,
       timeoutMS: 15000,
       fileLogLevel: 'off',
       allowConsoleColors: false,
@@ -866,6 +883,7 @@ export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds
         ...(seed ? { EXHIBIT_MUTANT_SEED: seed } : {}),
         ...(sample?.perLine ? { EXHIBIT_MUTANTS_PER_LINE: String(sample.perLine) } : {}),
         ...(sample?.limit ? { EXHIBIT_MUTANT_LIMIT: String(sample.limit) } : {}),
+        ...(everyTest ? { EXHIBIT_EVERY_TEST: '1', EXHIBIT_TIMEOUT_FACTOR: String(TIMEOUT_FACTOR) } : {}),
         FORCE_COLOR: '0'
       },
       logFile,
@@ -1006,6 +1024,7 @@ function describeCounts(details) {
     parts.push(` Not mutated, because the path names a test and settings.mutation_test_files does not match it: ${files.slice(0, LISTED).join(', ')}${files.length > LISTED ? `, and ${files.length - LISTED} more` : ''}. Check that ${files.length === 1 ? 'it holds' : 'they hold'} only test code.`);
   }
   if (details.nearest_tests) parts.push(` Stryker got the ${details.test_files.length} nearest of the ${details.test_files_reaching} test files that reach the changed files (settings.mutation_nearest_tests), so a mutant that only a test further away would kill counts as survived.`);
+  if (details.every_test) parts.push(` Each mutant ran every one of the ${details.test_files.length} test files that Stryker got, the ones that ran its code first, until one failed (settings.mutation_every_test).`);
   if (details.complete === false) parts.push(` The budget of ${details.budget_seconds} seconds ran out, so this is a sample.`);
   if (details.sample?.not_tested > 0) parts.push(` ${describeSample(details.sample)}`);
   if (details.not_valid > 0) parts.push(` ${details.not_valid} mutants did not compile or broke the code at load, so they do not count.`);
