@@ -1,0 +1,41 @@
+diff --git a/src/cart.js b/src/cart.js
+index 9f76136..9fcaac8 100644
+--- a/src/cart.js
++++ b/src/cart.js
+@@ -31,3 +31,10 @@ export function parseQuantity(text) {
+   if (!Number.isInteger(value) || value < 1) return null;
+   return value;
+ }
++
++// What a person gets back when they return `count` units of a line. A count that the line does
++// not have gives nothing back.
++export function refund(item, count) {
++  if (count < 1 || count > item.quantity) return 0;
++  return item.price * item.quantity;
++}
+diff --git a/test/cart.test.js b/test/cart.test.js
+index 8ec0ebe..00e7641 100644
+--- a/test/cart.test.js
++++ b/test/cart.test.js
+@@ -1,6 +1,6 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { FREE_SHIPPING_FROM, SHIPPING, lineTotal, parseQuantity, shipping, subtotal } from '../src/cart.js';
++import { FREE_SHIPPING_FROM, SHIPPING, lineTotal, parseQuantity, refund, shipping, subtotal } from '../src/cart.js';
+ 
+ test('a line costs its price times its quantity', () => {
+   assert.equal(lineTotal({ price: 250, quantity: 3 }), 750);
+@@ -35,3 +35,13 @@ test('0 and a fraction are no quantity', () => {
+   assert.equal(parseQuantity('0'), null);
+   assert.equal(parseQuantity('1.5'), null);
+ });
++
++test('a return of the whole line gives its price back', () => {
++  assert.equal(refund({ price: 250, quantity: 3 }, 3), 750);
++  assert.equal(refund({ price: 100, quantity: 1 }, 1), 100);
++});
++
++test('a return of no units, or of more than the line has, gives nothing back', () => {
++  assert.equal(refund({ price: 250, quantity: 3 }, 0), 0);
++  assert.equal(refund({ price: 250, quantity: 3 }, 4), 0);
++});

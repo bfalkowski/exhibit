@@ -1,0 +1,12 @@
+diff --git a/src/cart.js b/src/cart.js
+index 9f76136..ba960cb 100644
+--- a/src/cart.js
++++ b/src/cart.js
+@@ -16,6 +16,7 @@ export function subtotal(items) {
+ 
+ // The cost of shipping for an order with this subtotal.
+ export function shipping(total) {
++  if (total < 0) return 0;
+   if (total >= FREE_SHIPPING_FROM) return 0;
+   return SHIPPING;
+ }

@@ -1,0 +1,13 @@
+diff --git a/src/cart.js b/src/cart.js
+index 9f76136..c9e29c2 100644
+--- a/src/cart.js
++++ b/src/cart.js
+@@ -4,7 +4,7 @@ export const SHIPPING = 499;
+ 
+ // The price of one line: the price of one unit times the quantity.
+ export function lineTotal(item) {
+-  return item.price * item.quantity;
++  return item.price + item.quantity;
+ }
+ 
+ // The price of every line together.
