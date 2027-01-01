@@ -36,6 +36,11 @@
           "maximum": 86400,
           "description": "The time limit for one run of the test command (spec 9.3), at most 86400 (one day). A run that takes longer is stopped, with every process it started, and the requirement is error. Absent means 1800."
         },
+        "test_alone_command": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A command that runs the test files named in the env variable EXHIBIT_TEST_FILES, one path a line, one file at a time, and writes JUnit XML to test_results (spec 9.3). Exhibit runs it once on the head for the files of the tests that failed on both runs of the head and did not fail on both runs of the base. A test that passes there is flaky. Absent means no such run."
+        },
         "fix_signals": {
           "type": [
             "array",

@@ -27,7 +27,7 @@
   "src/review-server.ts": 4,
   "src/storage.ts": 9,
   "src/szz.ts": 35,
-  "src/test-runs.ts": 5,
+  "src/test-runs.ts": 3,
   "src/twin-capture.ts": 3,
   "src/twin-values.ts": 1,
   "test-support/preload-replay-fetch.ts": 1,

@@ -4,7 +4,7 @@ import { conditionPairs, describeConditionPairs } from './condition-pairs.ts';
 import { describeTests, failingBefore } from './failing-before.ts';
 import { describeMutation, mutation } from './mutation.ts';
 import { describeSkip, skipApplies } from './skip.ts';
-import { describeBaseError, describeTestsKept, runTestsOnBaseAndHead, runTestsOnBaseWithPrTests, testsBeforeAfter, testsKept } from './test-runs.ts';
+import { describeAloneRun, describeBaseError, describeTestsKept, runTestsOnBaseAndHead, runTestsOnBaseWithPrTests, testsBeforeAfter, testsKept } from './test-runs.ts';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const STATUSES = ['met', 'missing', 'failed', 'skipped', 'unknown', 'error'];
@@ -312,7 +312,7 @@ export function renderSummary(exhibit, { shadow = false, notes = [] } = {}) {
 // tries, or that the base gave no test results.
 function otherDetails(item) {
   if (item.type === 'mutation') return describeMutation(item.details);
-  if (item.type === 'tests-before-after') return describeBaseError(item.details, item.status);
+  if (item.type === 'tests-before-after') return describeBaseError(item.details, item.status) + describeAloneRun(item.details);
   if (item.type === 'tests-kept') return describeTestsKept(item.details);
   if (item.type === 'condition-pairs') return describeConditionPairs(item.details);
   if (item.type !== 'failing-before') return '';
