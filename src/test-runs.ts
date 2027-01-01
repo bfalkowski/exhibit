@@ -85,6 +85,22 @@ export function baseErrorDetails(error) {
   return { message: error.message, how_to_fix: error.howToFix };
 }
 
+// The commit that the base side of the test runs uses (spec 9.3): the merge base of `base` and
+// `head`, the commit where the change's branch started. `base` is often the tip of the base
+// branch, and that tip can hold tests from other changes that merged after the branch started.
+// The head does not have those tests, so a run on the tip would say that this change removed
+// them. When git cannot give a merge base, for example in a shallow clone or when the two commits
+// share no history, it gives back `base`.
+export async function testsBaseOf(cwd, base, head) {
+  try {
+    const { stdout } = await run('git', ['merge-base', base, head], { cwd, encoding: 'utf8' });
+    const sha = stdout.trim().split('\n')[0];
+    return /^[0-9a-f]{40}([0-9a-f]{24})?$/.test(sha) ? sha : base;
+  } catch {
+    return base;
+  }
+}
+
 // Runs the test command on the base and on the head (spec 9.3).
 //
 // For each side it makes a clean git worktree of the commit, runs settings.test_command in it,
