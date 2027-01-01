@@ -124,6 +124,8 @@ export async function testsBaseOf(cwd, base, head) {
 // `baseTimedOut` is the TimedOut of the base. Otherwise `baseTimedOut` is null. A head run past
 // the time limit is a head that cannot give results.
 // It throws a TestRunError when the settings are wrong, or when the head cannot give results.
+// With settings.test_alone_command, it can make one more run on the head, the run alone
+// (runFailedAlone). Then it also gives back `alone`, what that run gave.
 //
 // `raw` splits the work into two steps (spec 9.17). With { mode: 'record', dir }, each run of the
 // command also leaves its JUnit file and its exit code in `dir`. With { mode: 'replay', dir }, no
@@ -148,11 +150,58 @@ export async function runTestsOnBaseAndHead({ cwd, base, head, settings = {}, en
   }
   try {
     const headTests = await runSide({ cwd, sha: head, side: 'head', command, results, timeoutSeconds, env, raw });
-    return { base: baseTests, head: headTests, baseError, baseTimedOut };
+    const alone = await runFailedAlone({ cwd, head, baseTests: baseTimedOut ? null : baseTests, headTests, settings, results, timeoutSeconds, env, raw });
+    // `alone` is there only when Exhibit made the run alone.
+    return { base: baseTests, head: headTests, baseError, baseTimedOut, ...(alone ? { alone } : {}) };
   } catch (error) {
     if (error instanceof TestRunError && baseError) error.baseError = baseError;
     throw error;
   }
+}
+
+// The name of the env variable that tells settings.test_alone_command which test files to run:
+// their paths, one a line.
+export const ALONE_FILES_ENV = 'EXHIBIT_TEST_FILES';
+
+// The run alone (spec 9.3). A test that waits on a timer can fail on a busy machine, on both runs
+// of the head, because the second run has the same load as the first. So when the policy sets
+// settings.test_alone_command, Exhibit runs that command once more on the head, in a clean
+// worktree, with nothing else running, for the test files of such tests. The command gets their
+// paths in EXHIBIT_TEST_FILES, one a line, and writes JUnit XML to settings.test_results.
+//
+// Only a test that failed on both runs of the head, and ran on the base without failing on both
+// runs there (passed or flaky), gets this run. No test gets it when the base gave no results or
+// ran past the time limit. A test that is new on the head does not: a PR that
+// brings a test that fails under load must fix it. A test whose JUnit test case gives no file
+// does not either, because Exhibit cannot name its file.
+//
+// A test that passes alone becomes `flaky` in `headTests`, so it goes in flaky_tests. Any other
+// result keeps it failed: it fails alone too, it is not in the results, or the command gives no
+// results. It gives back null when there is no such run, and otherwise { files, passed, log,
+// error }: the files it ran, the tests that passed alone, the log, and why the run gave no
+// results, or null. Its log is head-alone.log, and its name in the raw folder is head-alone.
+async function runFailedAlone({ cwd, head, baseTests, headTests, settings, results, timeoutSeconds, env, raw }) {
+  const command = settings.test_alone_command;
+  if (!command || !(baseTests instanceof Map)) return null;
+  const names = [...headTests].filter(([name, status]) => status === 'failed' && headTests.withFile.has(name) && ['passed', 'flaky'].includes(baseTests.get(name))).map(([name]) => name);
+  if (names.length === 0) return null;
+  const files = [...new Set(names.map((name) => name.split(' > ')[0]))].sort();
+  const out = { files, passed: [], log: `${TESTS_DIR}/head-alone.log`, error: null };
+  let tests;
+  try {
+    // In the test cache, a kept run alone counts only for the same files.
+    tests = await runSide({ cwd, sha: head, side: 'head', only: 'alone', command, keyed: `${command}\n${ALONE_FILES_ENV}=${files.join('\n')}`, results, timeoutSeconds, env: { ...env, [ALONE_FILES_ENV]: files.join('\n') }, raw });
+  } catch (error) {
+    if (!(error instanceof TestRunError)) throw error;
+    out.error = error.message;
+    return out;
+  }
+  for (const name of names) {
+    if (tests.get(name) !== 'passed') continue;
+    headTests.set(name, 'flaky');
+    out.passed.push(name);
+  }
+  return out;
 }
 
 // Runs the test command on the base code with the PR's test files (spec 9.4). It makes a clean
@@ -189,15 +238,17 @@ function checkSettings(settings) {
   return { command, results, timeoutSeconds: settings.test_timeout_seconds ?? DEFAULT_TEST_TIMEOUT_SECONDS };
 }
 
-// One side: a Map, or with `overlay` a NothingLoaded, or with `mayHang` a TimedOut.
-async function runSide({ cwd, sha, side, tag = side, command, results, timeoutSeconds, env, overlay, mayHang = false, raw = null }) {
+// One side: a Map, or with `overlay` a NothingLoaded, or with `mayHang` a TimedOut. With `only`,
+// it makes one run of that name, such as `alone`, and no second run. `keyed` stands for the
+// command in the key of the test cache, for a command whose results also depend on its env.
+async function runSide({ cwd, sha, side, tag = side, command, results, timeoutSeconds, env, overlay = null, mayHang = false, raw = null, only = null, keyed = command }) {
   const logs = join(cwd, TESTS_DIR);
   const log = (run) => ({ file: join(logs, `${tag}-${run}.log`), shown: `${TESTS_DIR}/${tag}-${run}.log` });
   // The name of each run in the raw folder: base-first, head-again and so on.
   const rawName = (run) => `${raw.name ?? tag}-${run}`;
   if (raw?.mode === 'replay') {
     const once = (run) => replayOnce({ dir: raw.dir, name: rawName(run), side, command, results, timeoutSeconds, log: log(run), mayNotLoad: Boolean(overlay), mayHang });
-    return twoRuns(once, { command, side, log });
+    return only ? once(only) : twoRuns(once, { command, side, log });
   }
   await mkdir(logs, { recursive: true });
   // The worktree of this side, made when the first run needs it. With the test cache, a side
@@ -224,7 +275,7 @@ async function runSide({ cwd, sha, side, tag = side, command, results, timeoutSe
   try {
     if (raw?.mode === 'cache') {
       // The test cache (spec 9.3): a kept run is read, and any other run is made and kept.
-      const dir = join(raw.dir, await cacheKey({ cwd, sha, overlay, command, results, timeoutSeconds, policyPath: raw.policyPath }));
+      const dir = join(raw.dir, await cacheKey({ cwd, sha, overlay, command: keyed, results, timeoutSeconds, policyPath: raw.policyPath }));
       const once = async (run) => {
         const kept = join(dir, RAW_TESTS, `${run}.log`);
         if (existsSync(join(dir, RAW_TESTS, `${run}.json`))) {
@@ -237,10 +288,10 @@ async function runSide({ cwd, sha, side, tag = side, command, results, timeoutSe
         // The log goes in first: the run record is what marks a kept run as complete.
         return live(run, { dir, name: run, log: { from: log(run).file, to: kept } });
       };
-      return await twoRuns(once, { command, side, log });
+      return only ? await once(only) : await twoRuns(once, { command, side, log });
     }
     const once = (run) => live(run, raw ? { dir: raw.dir, name: rawName(run) } : null);
-    return await twoRuns(once, { command, side, log });
+    return only ? await once(only) : await twoRuns(once, { command, side, log });
   } finally {
     if (folder !== null) await removeWorktree(cwd, folder);
   }
@@ -525,9 +576,14 @@ export async function testsBeforeAfter(requirement, context) {
   const flaky = [...new Set([...namesWith(base, 'flaky'), ...namesWith(runs.head, 'flaky')])].sort();
   const failing = namesWith(runs.head, 'failed').sort();
   const failedOnBase = namesWith(base, 'failed').sort();
-  const details = { base: runs.base ? counts(runs.base) : null, head: counts(runs.head), failed_on_head: failing, failed_on_base: failedOnBase };
+  // The run alone: the tests that it made flaky are in `flaky` already, from the head's results.
+  const alone = runs.alone ? { passed_alone: [...runs.alone.passed].sort(), alone_run: { files: runs.alone.files, log: runs.alone.log, ...(runs.alone.error ? { error: runs.alone.error } : {}) } } : {};
+  const details = { base: runs.base ? counts(runs.base) : null, head: counts(runs.head), failed_on_head: failing, failed_on_base: failedOnBase, ...alone };
   if (runs.baseError) details.base_error = baseErrorDetails(runs.baseError);
   if (runs.baseTimedOut) details.base_timed_out = baseErrorDetails(runs.baseTimedOut);
+  const aloneWords = !runs.alone ? '' : runs.alone.error
+    ? ` Exhibit also tried to run ${fileWords(runs.alone.files.length)} alone (settings.test_alone_command), but that run gave no results: ${runs.alone.error}. Read its output in ${runs.alone.log}.`
+    : ` Exhibit also ran ${fileWords(runs.alone.files.length)} alone (settings.test_alone_command, output in ${runs.alone.log}): ${runs.alone.passed.length === 0 ? 'no test that failed passed there' : runs.alone.passed.length === 1 ? '1 test passed there and counts as flaky' : `${runs.alone.passed.length} tests passed there and count as flaky`}.`;
 
   if (failing.length > 0) {
     const shown = failing.slice(0, LISTED).join('; ');
@@ -545,7 +601,7 @@ export async function testsBeforeAfter(requirement, context) {
       status: 'failed',
       details,
       flaky_tests: flaky,
-      how_to_fix: `${failing.length} ${failing.length === 1 ? 'test fails' : 'tests fail'} on the head, also when run again: ${shown}${more}. Fix the change so that ${failing.length === 1 ? 'it passes' : 'they pass'}, and run exhibit check again.`
+      how_to_fix: `${failing.length} ${failing.length === 1 ? 'test fails' : 'tests fail'} on the head, also when run again: ${shown}${more}. Fix the change so that ${failing.length === 1 ? 'it passes' : 'they pass'}, and run exhibit check again.${aloneWords}`
     };
   }
   // No test passed on the head, only skipped or flaky ones, or none at all: the run shows
@@ -610,6 +666,20 @@ export async function testsKept(requirement, context) {
   if (removed.length > 0) parts.push(`${removed.length} ${removed.length === 1 ? 'test that ran on the base is' : 'tests that ran on the base are'} not in the head's results: ${list(removed)}.`);
   if (skipped.length > 0) parts.push(`${skipped.length} ${skipped.length === 1 ? 'test that ran on the base is' : 'tests that ran on the base are'} skipped on the head: ${list(skipped)}.`);
   return { status: 'missing', details, flaky_tests: [], how_to_fix: `${parts.join(' ')} Put ${removed.length + skipped.length === 1 ? 'it' : 'them'} back. If the change renamed a test, or the test was right to go, a person must confirm it.` };
+}
+
+function fileWords(count) {
+  return `${count} test ${count === 1 ? 'file' : 'files'}`;
+}
+
+// More words for the tests-before-after line in summary.md: what the run alone gave (spec 9.3).
+export function describeAloneRun(details) {
+  if (!details.alone_run) return '';
+  const files = fileWords(details.alone_run.files.length);
+  if (details.alone_run.error) return ` Exhibit tried to run ${files} alone, but that run gave no results: ${details.alone_run.error}.`;
+  const passed = details.passed_alone ?? [];
+  if (passed.length === 0) return ` Exhibit ran ${files} alone, and no test that failed passed there.`;
+  return ` ${passed.length} ${passed.length === 1 ? 'test' : 'tests'} failed on both runs of the head and passed when Exhibit ran ${passed.length === 1 ? 'its file' : 'their files'} alone, so ${passed.length === 1 ? 'it counts' : 'they count'} as flaky: ${passed.slice(0, LISTED).join('; ')}${passed.length > LISTED ? `; and ${passed.length - LISTED} more` : ''}.`;
 }
 
 // More words for the tests-kept line in summary.md.
