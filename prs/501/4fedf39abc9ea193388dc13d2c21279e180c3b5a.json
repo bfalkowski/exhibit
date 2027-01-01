@@ -1,0 +1,164 @@
+{
+  "exhibit_version": "0.3.0",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "868a273d189af44a3a41ca0c556f8ff9a34227b2a80d92f6913cf60558d39e8e"
+  },
+  "repo": "bfalkowski/exhibit",
+  "pr": 501,
+  "base": "070979cec967878795835ab79367151240b47042",
+  "head": "4fedf39abc9ea193388dc13d2c21279e180c3b5a",
+  "classification": {
+    "kinds": [
+      "docs",
+      "source",
+      "tooling"
+    ],
+    "risk": "high",
+    "fix": true,
+    "fix_signal": "branch:fix/",
+    "feature": false,
+    "feature_signal": null,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 217,
+    "size_tiers": [],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "probe",
+      "params": {
+        "name": "links",
+        "run": "bun scripts/check-links.ts README.md CLAUDE.md docs examples"
+      },
+      "kinds": [
+        "docs"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 600,
+        "output": ".exhibit/probes/links/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 40
+    },
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "source",
+        "tooling"
+      ],
+      "status": "met",
+      "details": {
+        "base": {
+          "passed": 1074,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 1078,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "failed_on_head": [],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 238487
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "source"
+      ],
+      "status": "met",
+      "details": {
+        "test_files": [
+          "test/mutation.test.ts",
+          "test/policy.test.ts"
+        ],
+        "tests": [
+          {
+            "name": "test/policy.test.ts > settings.mutation_every_test takes true or false",
+            "on_base": "failed"
+          }
+        ],
+        "passed_on_base": [
+          "test/policy.test.ts > a key with nothing under it is the same as no key",
+          "test/policy.test.ts > a kind and default take a bar with three numbers, and a bar with a wrong or missing number is refused",
+          "test/policy.test.ts > person_paths and size are read, and a tier that says nothing, a repeated over or an empty list is refused",
+          "test/policy.test.ts > readPolicy accepts a hidden probe, a bare failing-before and a min of 0 or 1",
+          "test/policy.test.ts > readPolicy accepts not_pr: with a PR number, and refuses a bad value, a repeat or a PR that is also pr:",
+          "test/policy.test.ts > readPolicy accepts pr: with a PR number, like the other types",
+          "test/policy.test.ts > readPolicy accepts revert, a signal with no value, and refuses it with a value",
+          "test/policy.test.ts > readPolicy accepts title_after_key: like the other types",
+          "test/policy.test.ts > readPolicy accepts title_after_tag: like the other types",
+          "test/policy.test.ts > readPolicy gives an empty policy with the default fix signals when there is no file",
+          "test/policy.test.ts > readPolicy names NaN and infinity in a version message, not null",
+          "test/policy.test.ts > readPolicy names every bad field at once, one on each line",
+          "test/policy.test.ts > readPolicy now checks the rest of the file too, not only fix_signals",
+          "test/policy.test.ts > readPolicy reads a mutation_python for each Python project, and refuses a folder name that names no project",
+          "test/policy.test.ts > readPolicy reads settings.jira for the tracker:jira signal, and refuses a bad one",
+          "test/policy.test.ts > readPolicy reads the marks of equivalent mutants, and an empty list is no marks",
+          "test/policy.test.ts > readPolicy reads the storage settings, and refuses a storage that is not data-branch or local",
+          "test/policy.test.ts > readPolicy refuses a bad risk",
+          "test/policy.test.ts > readPolicy refuses a fix signal with a line break, without showing the schema regex",
+          "test/policy.test.ts > readPolicy refuses a kind with no match, risk or needs, and an unknown field in a kind",
+          "test/policy.test.ts > readPolicy refuses a malformed fix_signals with a tool error that says what is wrong",
+          "test/policy.test.ts > readPolicy refuses a mark with no reason, an empty reason or an unknown field",
+          "test/policy.test.ts > readPolicy refuses a mutation min of NaN or infinity",
+          "test/policy.test.ts > readPolicy refuses a mutation min outside 0 to 1",
+          "test/policy.test.ts > readPolicy refuses a pr: signal that is in the list twice, and names both places",
+          "test/policy.test.ts > readPolicy refuses a pr: value that is not a PR number, with a message for each",
+          "test/policy.test.ts > readPolicy refuses a probe with no run",
+          "test/policy.test.ts > readPolicy refuses an unknown item type, and names the item",
+          "test/policy.test.ts > readPolicy refuses an unknown setting",
+          "test/policy.test.ts > readPolicy refuses an unknown top-level key",
+          "test/policy.test.ts > readPolicy refuses code that YAML reads as another type or as empty text, so a mark that never matches does not hide",
+          "test/policy.test.ts > readPolicy refuses invalid YAML",
+          "test/policy.test.ts > readPolicy refuses two marks with the same key, and names both places",
+          "test/policy.test.ts > readPolicy uses a custom fix_signals list in place of the defaults",
+          "test/policy.test.ts > readPolicy uses the default fix signals when evidence.yml has no settings.fix_signals",
+          "test/policy.test.ts > settings.feature_labels takes one or more label names, and refuses an empty list or a value that is no name",
+          "test/policy.test.ts > settings.mutation_nearest_tests takes a whole number of 1 or more",
+          "test/policy.test.ts > settings.mutation_per_line and mutation_limit take a whole number of 1 or more",
+          "test/policy.test.ts > tests-kept is a bare evidence item in a kind, in default and in a size tier, and takes no fields",
+          "test/policy.test.ts > the evidence item rules are the same under kinds and under default",
+          "test/policy.test.ts > the example policy in docs/index.html passes",
+          "test/policy.test.ts > the example policy in spec 8.1 passes, and readPolicy returns it as written"
+        ],
+        "did_not_load_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 126628
+    }
+  ],
+  "verdict": "meets_policy",
+  "gaps": [],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 3,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2027-01-01T21:30:24.361Z"
+}
