@@ -256,8 +256,12 @@ test('each run of the test command writes its output to a log in .exhibit/tests'
   writeFileSync(join(logs, 'base-again.log'), 'old');
   const { requirement } = await runCheck(fixture.repo, 'broken');
   assert.equal(requirement.status, 'failed');
-  // A test fails on the head, so the head runs twice. The base passes, so it runs once.
-  assert.equal(readFileSync(join(logs, 'base-first.log'), 'utf8').split('\n').slice(0, 2).join('\n'), `out from ${sha('start')}\nerr line`);
+  // A test fails on the head, so the head runs twice. The base passes, so it runs once. The base
+  // moved on with the new policy after the branch started, so the base tests run on the commit
+  // where the branch started (spec 9.3), with the command of the base's policy.
+  const branchStart = fixture.git('merge-base', 'start', 'broken').trim();
+  assert.notEqual(sha(branchStart), sha('start'));
+  assert.equal(readFileSync(join(logs, 'base-first.log'), 'utf8').split('\n').slice(0, 2).join('\n'), `out from ${sha(branchStart)}\nerr line`);
   assert.equal(existsSync(join(logs, 'base-again.log')), false);
   for (const run of ['first', 'again']) {
     assert.equal(readFileSync(join(logs, `head-${run}.log`), 'utf8').split('\n').slice(0, 2).join('\n'), `out from ${sha('broken')}\nerr line`);
