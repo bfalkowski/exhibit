@@ -129,6 +129,10 @@
           "minimum": 1,
           "description": "The most test files that Stryker gets for one change: the ones nearest to the changed files, with the test files that the change itself changed first (spec 9.5). Absent means every test file that reaches a changed file."
         },
+        "mutation_every_test": {
+          "type": "boolean",
+          "description": "true: each mutant that Stryker tests runs every test file that Stryker got, the ones that ran its code first, and not only those (spec 9.5). For tests that reach the code through a process that they start, such as a server. Absent or false: a mutant runs only the test files whose own process ran its code."
+        },
         "mutation_setup": {
           "type": "string",
           "minLength": 1,
