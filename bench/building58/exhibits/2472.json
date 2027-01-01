@@ -1,0 +1,269 @@
+{
+  "exhibit_version": "0.3.1",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "c4c2c1cc85803beb317ef0bc6e51e85433ca8c2f889e5ac00142e09589377e0d"
+  },
+  "repo": "bfalkowski/Building58",
+  "pr": 2472,
+  "base": "1de355c339edf0e52924675df7f34e2512c36af5",
+  "head": "bc4f61013250c2b8a55371d99bbfea45ca87441e",
+  "classification": {
+    "kinds": [
+      "code",
+      "relay-tests"
+    ],
+    "risk": "medium",
+    "fix": false,
+    "fix_signal": null,
+    "feature": true,
+    "feature_signal": "label:kind:feature",
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 46,
+    "size_tiers": [],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "met",
+      "details": {
+        "base": {
+          "passed": 4013,
+          "failed": 0,
+          "skipped": 10,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 4015,
+          "failed": 0,
+          "skipped": 10,
+          "flaky": 0
+        },
+        "failed_on_head": [],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 1507464
+    },
+    {
+      "type": "tests-kept",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "met",
+      "details": {
+        "ran_on_base": 4013,
+        "removed": [],
+        "skipped": []
+      },
+      "author": "builder",
+      "duration_ms": 3
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "skipped",
+      "details": {
+        "reason": "The policy asks for it only on a fix, and this change is not classified as one, so it is not needed. This does not stop meets_policy."
+      },
+      "author": "builder",
+      "duration_ms": 0
+    },
+    {
+      "type": "mutation",
+      "params": {
+        "min": 0.7
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "failed",
+      "details": {
+        "killed": 5,
+        "timeout": 0,
+        "survived": 3,
+        "no_coverage": 2,
+        "not_valid": 0,
+        "ignored": 0,
+        "n": 10,
+        "catch_rate": 0.5,
+        "interval_95": [
+          0.187,
+          0.813
+        ],
+        "equivalent": 0,
+        "complete": true,
+        "budget_seconds": 1800,
+        "mutated": [
+          {
+            "path": "relay/reviews.ts",
+            "lines": [
+              [
+                32,
+                32
+              ],
+              [
+                330,
+                330
+              ],
+              [
+                392,
+                392
+              ]
+            ]
+          },
+          {
+            "path": "relay/unbuilt-plan.ts",
+            "lines": [
+              [
+                5,
+                6
+              ],
+              [
+                26,
+                29
+              ],
+              [
+                31,
+                41
+              ]
+            ]
+          }
+        ],
+        "test_files": [
+          "relay/test/main-merge-wiring.test.ts",
+          "relay/test/main-revert-plan.test.ts",
+          "relay/test/no-self-review-wiring.test.ts",
+          "relay/test/owed-first.test.ts",
+          "relay/test/pr-url-forms.test.ts",
+          "relay/test/refused-retry-wiring.test.ts",
+          "relay/test/refused-reviewer.test.ts",
+          "relay/test/review-can-start.test.ts",
+          "relay/test/review-count.test.ts",
+          "relay/test/reviews-starting.test.ts",
+          "relay/test/reviews-waiting.test.ts",
+          "relay/test/unbuilt-plan.test.ts"
+        ],
+        "test_selection": "reach",
+        "test_files_reaching": 477,
+        "nearest_tests": 12,
+        "output": ".exhibit/mutation/output.log",
+        "sample": {
+          "per_line": 1,
+          "limit": 20,
+          "not_tested": 52
+        },
+        "survivors": [
+          {
+            "file": "relay/reviews.ts",
+            "line": 392,
+            "column": 17,
+            "line_text": "const lines = typeof body === 'string' ? unbuilt.unbuiltOf(body).concat(unbuilt.unreportedOf(body, o.brief)) : [];",
+            "mutator": "ConditionalExpression",
+            "original": "typeof body === 'string'",
+            "replacement": "true"
+          },
+          {
+            "file": "relay/unbuilt-plan.ts",
+            "line": 26,
+            "column": 14,
+            "line_text": "const ASKS = /^\\s*-\\s*\\[[ xX]\\].*\\b(?:report|reports)\\s+of\\s+(?:one|a|the)\\s+(?:single\\s+)?run\\b/im;",
+            "mutator": "Regex",
+            "original": "/^\\s*-\\s*\\[[ xX]\\].*\\b(?:report|reports)\\s+of\\s+(?:one|a|the)\\s+(?:single\\s+)?run\\b/im",
+            "replacement": "/^\\S*-\\s*\\[[ xX]\\].*\\b(?:report|reports)\\s+of\\s+(?:one|a|the)\\s+(?:single\\s+)?run\\b/im"
+          },
+          {
+            "file": "relay/unbuilt-plan.ts",
+            "line": 29,
+            "column": 17,
+            "line_text": "const MISSING = 'The ticket asks for a report of one run, and this description has no runner-made report and names no...",
+            "mutator": "StringLiteral",
+            "original": "'The ticket asks for a report of one run, and this description has no runner-made report and names no ticket for it.'",
+            "replacement": "\"\""
+          }
+        ],
+        "no_coverage_mutants": [
+          {
+            "file": "relay/reviews.ts",
+            "line": 330,
+            "column": 9,
+            "line_text": "if (unbuiltHolds(channel, pr, rec, held, p.body, { brief: (tasks.list(channel).find((t) => t.pr === pr) || {}).brief ...",
+            "mutator": "ConditionalExpression",
+            "original": "unbuiltHolds(channel, pr, rec, held, p.body, { brief: (tasks.list(channel).find((t) => t.pr === pr) || {}).brief })",
+            "replacement": "false"
+          },
+          {
+            "file": "relay/unbuilt-plan.ts",
+            "line": 33,
+            "column": 47,
+            "line_text": "for (const line of keepLines(String(body || ''), CUT).split('\\n')) {",
+            "mutator": "StringLiteral",
+            "original": "''",
+            "replacement": "\"Stryker was here!\""
+          }
+        ],
+        "timeout_mutants": [],
+        "test_runner_crash_mutants": [],
+        "equivalent_mutants": []
+      },
+      "author": "builder",
+      "duration_ms": 7495
+    },
+    {
+      "type": "probe",
+      "params": {
+        "name": "load",
+        "run": "set -e; base=\"$(git merge-base HEAD origin/main)\"; files=\"$(git diff --name-only --diff-filter=AM \"$base\" HEAD | grep -E '^relay/test/[^/]+[.]test[.]ts$' || true)\"; if [ -z \"$files\" ]; then echo \"No relay test file was added or changed.\"; exit 0; fi; bun install --frozen-lockfile --ignore-scripts > /dev/null; pids=\"\"; for i in 1 2 3; do TEST_SLOTS=0 bun relay/test/run.js $files > \"load-$i.log\" 2>&1 & pids=\"$pids $!\"; done; code=0; for p in $pids; do wait \"$p\" || code=1; done; tail -n 20 load-1.log load-2.log load-3.log; exit $code"
+      },
+      "kinds": [
+        "relay-tests"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 1200,
+        "output": ".exhibit/probes/load/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 122
+    }
+  ],
+  "verdict": "needs_person",
+  "gaps": [
+    {
+      "type": "mutation",
+      "status": "failed",
+      "how_to_fix": "5 of 10 mutants on the changed lines survived, so the catch rate is 0.50, with the 95% interval 0.19 to 0.81. Exhibit tested a sample of the JavaScript and TypeScript mutants, at most 1 for each changed line and at most 20 in all, so 52 mutants were not tested. The policy's min is 0.7. For each surviving mutant listed in summary.md, add a test that fails on the mutant and passes on the code. A survivor that cannot change what the code does (an equivalent mutant) needs a person to judge it: a person can mark it under equivalent_mutants in the policy, and later runs on the same code then leave it out (spec 9.5)."
+    }
+  ],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 4,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2026-12-31T10:36:44.144Z"
+}

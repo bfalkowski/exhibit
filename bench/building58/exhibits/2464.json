@@ -1,0 +1,350 @@
+{
+  "exhibit_version": "0.3.1",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "c4c2c1cc85803beb317ef0bc6e51e85433ca8c2f889e5ac00142e09589377e0d"
+  },
+  "repo": "bfalkowski/Building58",
+  "pr": 2464,
+  "base": "df4833e21dfa75e2e8f2f8726a0708339f802c24",
+  "head": "5dda6860d9bd398c0de8b499a22ac1a13fb7df3a",
+  "classification": {
+    "kinds": [
+      "code",
+      "relay-tests"
+    ],
+    "risk": "medium",
+    "fix": false,
+    "fix_signal": null,
+    "feature": true,
+    "feature_signal": "label:kind:feature",
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 116,
+    "size_tiers": [],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "failed",
+      "details": {
+        "base": {
+          "passed": 4001,
+          "failed": 0,
+          "skipped": 10,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 4001,
+          "failed": 1,
+          "skipped": 10,
+          "flaky": 2
+        },
+        "failed_on_head": [
+          "relay/test/main-red-rule.test.ts > in a red room a jam naming a failing test is Ready, approved, noted and started first; the others wait in Triage"
+        ],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 2857617
+    },
+    {
+      "type": "tests-kept",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "missing",
+      "details": {
+        "ran_on_base": 4001,
+        "removed": [
+          "relay/test/board.test.ts > mergedToEpicText says merged to the epic for a started ticket whose mergedToEpic is its epic, and nothing else",
+          "relay/test/board.test.ts > the Board card draws mergedToEpicText in its meta line"
+        ],
+        "skipped": []
+      },
+      "author": "builder",
+      "duration_ms": 3
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "skipped",
+      "details": {
+        "reason": "The policy asks for it only on a fix, and this change is not classified as one, so it is not needed. This does not stop meets_policy."
+      },
+      "author": "builder",
+      "duration_ms": 0
+    },
+    {
+      "type": "mutation",
+      "params": {
+        "min": 0.7
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "failed",
+      "details": {
+        "killed": 9,
+        "timeout": 0,
+        "survived": 8,
+        "no_coverage": 3,
+        "not_valid": 0,
+        "ignored": 0,
+        "n": 20,
+        "catch_rate": 0.45,
+        "interval_95": [
+          0.2305,
+          0.6848
+        ],
+        "equivalent": 0,
+        "complete": true,
+        "budget_seconds": 1800,
+        "mutated": [
+          {
+            "path": "relay/pipeline.ts",
+            "lines": [
+              [
+                105,
+                105
+              ]
+            ]
+          },
+          {
+            "path": "relay/reviews.ts",
+            "lines": [
+              [
+                31,
+                32
+              ],
+              [
+                116,
+                116
+              ],
+              [
+                330,
+                330
+              ],
+              [
+                391,
+                403
+              ],
+              [
+                915,
+                915
+              ]
+            ]
+          },
+          {
+            "path": "relay/unbuilt-plan.ts",
+            "lines": [
+              [
+                1,
+                26
+              ]
+            ]
+          }
+        ],
+        "test_files": [
+          "relay/test/ci-cancelled-plan.test.ts",
+          "relay/test/ci-conclusion.test.ts",
+          "relay/test/failing-checks.test.ts",
+          "relay/test/github-pass.test.ts",
+          "relay/test/main-merge-wiring.test.ts",
+          "relay/test/main-revert-plan.test.ts",
+          "relay/test/no-module-swaps.test.ts",
+          "relay/test/no-self-review-wiring.test.ts",
+          "relay/test/pipeline.test.ts",
+          "relay/test/reviews-starting.test.ts",
+          "relay/test/reviews-waiting.test.ts",
+          "relay/test/unbuilt-plan.test.ts"
+        ],
+        "test_selection": "reach",
+        "test_files_reaching": 502,
+        "nearest_tests": 12,
+        "output": ".exhibit/mutation/output.log",
+        "sample": {
+          "per_line": 1,
+          "limit": 20,
+          "not_tested": 112
+        },
+        "survivors": [
+          {
+            "file": "relay/reviews.ts",
+            "line": 392,
+            "column": 17,
+            "line_text": "const lines = typeof body === 'string' ? unbuilt.unbuiltOf(body) : [];",
+            "mutator": "ConditionalExpression",
+            "original": "typeof body === 'string'",
+            "replacement": "true"
+          },
+          {
+            "file": "relay/reviews.ts",
+            "line": 394,
+            "column": 13,
+            "line_text": "rec.why = 'Its description says a part is not built and names no ticket for it.';",
+            "mutator": "StringLiteral",
+            "original": "'Its description says a part is not built and names no ticket for it.'",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/reviews.ts",
+            "line": 395,
+            "column": 26,
+            "line_text": "const key = lines.join('\\n');",
+            "mutator": "StringLiteral",
+            "original": "'\\n'",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/reviews.ts",
+            "line": 398,
+            "column": 15,
+            "line_text": "const dev = o.dev || (held.dev && terminal.find(channel, held.dev));",
+            "mutator": "ConditionalExpression",
+            "original": "o.dev || (held.dev && terminal.find(channel, held.dev))",
+            "replacement": "true"
+          },
+          {
+            "file": "relay/reviews.ts",
+            "line": 401,
+            "column": 134,
+            "line_text": "say(channel, 'PR ' + number(pr) + ' says a part is not built and names no ticket for it, so no review started. Its De...",
+            "mutator": "StringLiteral",
+            "original": "'wait'",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/unbuilt-plan.ts",
+            "line": 11,
+            "column": 14,
+            "line_text": "const SAYS = /\\bnot\\s+built\\b|\\bnot\\s+in\\s+this\\s+(?:PR|pull\\s+request)\\b|\\bleft\\s+for\\s+later\\b|\\bnot\\s+done\\s+here\\...",
+            "mutator": "Regex",
+            "original": "/\\bnot\\s+built\\b|\\bnot\\s+in\\s+this\\s+(?:PR|pull\\s+request)\\b|\\bleft\\s+for\\s+later\\b|\\bnot\\s+done\\s+here\\b|\\bneeds?\\s+...",
+            "replacement": "/\\bnot\\s+built\\b|\\bnot\\s+in\\s+this\\s+(?:PR|pull\\S+request)\\b|\\bleft\\s+for\\s+later\\b|\\bnot\\s+done\\s+here\\b|\\bneeds?\\s+..."
+          },
+          {
+            "file": "relay/unbuilt-plan.ts",
+            "line": 12,
+            "column": 15,
+            "line_text": "const NAMES = /\\b(?:[Tt]icket|[Pp]roposal)s?\\s+#?\\w*\\d|#\\d+|\\b[A-Z][A-Z0-9]*-\\d+\\b|\\bP\\d+\\b/;",
+            "mutator": "Regex",
+            "original": "/\\b(?:[Tt]icket|[Pp]roposal)s?\\s+#?\\w*\\d|#\\d+|\\b[A-Z][A-Z0-9]*-\\d+\\b|\\bP\\d+\\b/",
+            "replacement": "/\\b(?:[Tt]icket|[Pp]roposal)s?\\s+#?\\w*\\d|#\\d+|\\b[A-Z][A-Z0-9]*-\\d+\\b|\\bP\\d\\b/"
+          },
+          {
+            "file": "relay/unbuilt-plan.ts",
+            "line": 18,
+            "column": 15,
+            "line_text": "const t = line.trim();",
+            "mutator": "MethodExpression",
+            "original": "line.trim()",
+            "replacement": "line"
+          }
+        ],
+        "no_coverage_mutants": [
+          {
+            "file": "relay/pipeline.ts",
+            "line": 105,
+            "column": 255,
+            "line_text": "return { state: stateOf(p.statusCheckRollup), failed: failedOf(p.statusCheckRollup), cancelled: cancelledOf(p.statusC...",
+            "mutator": "StringLiteral",
+            "original": "'DIRTY'",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/reviews.ts",
+            "line": 330,
+            "column": 62,
+            "line_text": "if (unbuiltHolds(channel, pr, rec, held, p.body)) return false;",
+            "mutator": "BooleanLiteral",
+            "original": "false",
+            "replacement": "true"
+          },
+          {
+            "file": "relay/reviews.ts",
+            "line": 399,
+            "column": 213,
+            "line_text": "if (!dev || dev.exited) { say(channel, 'PR ' + number(pr) + ' says a part is not built and names no ticket for it, so...",
+            "mutator": "BooleanLiteral",
+            "original": "true",
+            "replacement": "false"
+          }
+        ],
+        "timeout_mutants": [],
+        "test_runner_crash_mutants": [],
+        "equivalent_mutants": []
+      },
+      "author": "builder",
+      "duration_ms": 79209
+    },
+    {
+      "type": "probe",
+      "params": {
+        "name": "load",
+        "run": "set -e; base=\"$(git merge-base HEAD origin/main)\"; files=\"$(git diff --name-only --diff-filter=AM \"$base\" HEAD | grep -E '^relay/test/[^/]+[.]test[.]ts$' || true)\"; if [ -z \"$files\" ]; then echo \"No relay test file was added or changed.\"; exit 0; fi; bun install --frozen-lockfile --ignore-scripts > /dev/null; pids=\"\"; for i in 1 2 3; do TEST_SLOTS=0 bun relay/test/run.js $files > \"load-$i.log\" 2>&1 & pids=\"$pids $!\"; done; code=0; for p in $pids; do wait \"$p\" || code=1; done; tail -n 20 load-1.log load-2.log load-3.log; exit $code"
+      },
+      "kinds": [
+        "relay-tests"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 1200,
+        "output": ".exhibit/probes/load/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 166
+    }
+  ],
+  "verdict": "needs_person",
+  "gaps": [
+    {
+      "type": "tests-before-after",
+      "status": "failed",
+      "how_to_fix": "1 test fails on the head, also when run again: relay/test/main-red-rule.test.ts > in a red room a jam naming a failing test is Ready, approved, noted and started first; the others wait in Triage. Fix the change so that it passes, and run exhibit check again."
+    },
+    {
+      "type": "tests-kept",
+      "status": "missing",
+      "how_to_fix": "2 tests that ran on the base are not in the head's results: relay/test/board.test.ts > mergedToEpicText says merged to the epic for a started ticket whose mergedToEpic is its epic, and nothing else; relay/test/board.test.ts > the Board card draws mergedToEpicText in its meta line. Put them back. If the change renamed a test, or the test was right to go, a person must confirm it."
+    },
+    {
+      "type": "mutation",
+      "status": "failed",
+      "how_to_fix": "11 of 20 mutants on the changed lines survived, so the catch rate is 0.45, with the 95% interval 0.23 to 0.68. Exhibit tested a sample of the JavaScript and TypeScript mutants, at most 1 for each changed line and at most 20 in all, so 112 mutants were not tested. The policy's min is 0.7. For each surviving mutant listed in summary.md, add a test that fails on the mutant and passes on the code. A survivor that cannot change what the code does (an equivalent mutant) needs a person to judge it: a person can mark it under equivalent_mutants in the policy, and later runs on the same code then leave it out (spec 9.5)."
+    }
+  ],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 4,
+    "hidden": 0
+  },
+  "flaky_tests": [
+    "relay/test/merge-hold-poll.test.ts > finding a post on the PR reuses the room's one read of its own login",
+    "relay/test/merge-route.test.ts > the person is refused by name too"
+  ],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2026-12-31T11:50:26.318Z"
+}

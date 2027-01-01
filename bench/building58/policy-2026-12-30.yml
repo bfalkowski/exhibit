@@ -1,0 +1,209 @@
+# A first policy for Building58 (Exhibit's docs/spec.md section 8.1). Copy it to evidence.yml at
+# the top of Building58. A change to this file always needs a person (spec 9.8).
+# The kinds code and docs are the starter policy. The kinds relay-tests, test-helpers and needs-you
+# come from Building58's own escaped defects, which the person labeled in phase A of the field test
+# (docs/field/phase-a-labels.md). Each one has a rule only because at least two labeled defects
+# call for it, and its match is the files where those defects' lines came from. source names them.
+version: 3
+
+settings:
+  # All of relay/test/*.test.ts as JUnit, six files at a time, as relay/test/run.js runs them.
+  # run.js writes no JUnit, so this does what it does with bun test: each file gets a new empty
+  # HOME of its own, so no test reads a room's files under ~/.office-world or another file's, and
+  # writes its own JUnit file. Then the files are joined into one. --ignore-scripts skips
+  # "prepare", which only sets git hooks. The browser tests in relay/test/browser/ are in it only
+  # when the PR adds or changes them (PICK_BROWSER below), so a PR that proves its fix in a browser
+  # test gives failing-before a test that fails on the base and passes on the head. Such a PR also
+  # installs Chromium once (with its system libraries when CI is set), a download of about 100 MB
+  # and some minutes, into PLAYWRIGHT_BROWSERS_PATH, fixed before each file gets a new empty HOME so
+  # the file finds it. Each browser file runs under the same limit as the others.
+  # A PR with no browser test change runs and installs nothing more.
+  #
+  # PICK_BROWSER prints those files, one a line. It adds the files git shows as changed in the
+  # worktree, which is how the run of the base with the PR's test files has them, and the files the
+  # PR changed against main: for a PR not merged yet, from where its head left origin/main. For a PR
+  # merged with a merge commit, the head is already in main, so it uses the first parent of the
+  # merge on main that has the head as its second parent. On the plain base run both are empty, so
+  # no browser file runs.
+  # A deleted file is not listed. It has no single quote, so it can sit in single quotes.
+  #
+  # Each file also has a time limit, 600 seconds as in run.js. TEST_FILE_SECONDS sets another one,
+  # read as run.js reads it, so a value that is not a number, or 0, gives 600. A file can leave a
+  # timer, a relay or a child process running after its last test, and then it never ends.
+  # RUN_FILE is a short script, run on Bun as the room is, that runs one file. Past the limit, it stops the file and every
+  # process still under it, and writes a JUnit file with one failing test case that names the
+  # file, so the joined file still names it. The other files go on. A process whose parent ended
+  # is no longer under the file, so it runs on until Exhibit stops the whole command. macOS has no
+  # timeout command, so the script is in JavaScript. The run needs bun on PATH (.github/workflows/exhibit.yml
+  # installs it), since the test files and the relays they start run on Bun.
+  test_command: |-
+    bun install --frozen-lockfile --ignore-scripts &&
+    mkdir -p .exhibit/junit &&
+    export RUN_FILE='
+    const { spawn, execFileSync } = require("node:child_process");
+    const { writeFileSync } = require("node:fs");
+    const { resolve } = require("node:path");
+    const file = process.argv[1];
+    const limit = Math.max(1, Number(process.env.TEST_FILE_SECONDS) || 600);
+    const out = `.exhibit/junit/${file.split("/").pop()}.xml`;
+    const child = spawn(process.execPath, ["test", "--timeout=120000", "--reporter=junit", `--reporter-outfile=${out}`, file], { stdio: "ignore" });
+    const timer = setTimeout(() => {
+      const rows = execFileSync("ps", ["-A", "-o", "pid=", "-o", "ppid="], { encoding: "utf8" }).trim().split("\n").map((row) => row.trim().split(/\s+/).map(Number));
+      const tree = [child.pid];
+      for (let i = 0; i < tree.length; i++) for (const [pid, ppid] of rows) if (ppid === tree[i]) tree.push(pid);
+      for (const pid of tree) try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
+      const name = `${file} ran past its time limit of ${limit} seconds`;
+      const xml = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+      writeFileSync(out, `<?xml version="1.0" encoding="utf-8"?>\n<testsuites>\n<testcase name="${xml(name)}" classname="test" file="${xml(resolve(file))}"><failure message="${xml(name)}"/></testcase>\n</testsuites>\n`);
+      console.error(`${name}, so it was stopped and counts as failed`);
+      process.exit(1);
+    }, limit * 1000);
+    child.on("exit", (code) => { clearTimeout(timer); process.exit(code ?? 1); });
+    ' &&
+    export PICK_BROWSER='
+    keep() { grep -E "^relay/test/browser/[^/]+[.]test[.](js|ts)$" || true; }
+    {
+      git status --porcelain --untracked-files=all | cut -c4- | keep
+      if git rev-parse --verify -q origin/main > /dev/null; then
+        from="$(git rev-list --first-parent --merges --parents HEAD..origin/main | awk -v head="$(git rev-parse HEAD)" "\$3 == head { print \$2; exit }")"
+        if [ -z "$from" ]; then from=origin/main; fi
+        git diff --name-only --diff-filter=AM "$from...HEAD" | keep
+      fi
+    } | sort -u | while read -r f; do if [ -f "$f" ]; then echo "$f"; fi; done
+    ' &&
+    browser="$(sh -c "$PICK_BROWSER")" &&
+    export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}" &&
+    { [ -z "$browser" ] || bun x playwright-core install ${CI:+--with-deps} --only-shell chromium; } &&
+    { { ls relay/test/*.test.ts; echo "$browser"; } | grep . | xargs -P 6 -n 1 sh -c 'HOME="$(mktemp -d)" bun -e "$RUN_FILE" "$1"' sh; code=$?;
+    { echo '<?xml version="1.0" encoding="utf-8"?>'; echo '<testsuites>'; sed -e '/^<?xml/d' -e '/^<testsuites[ >]/d' -e '/^<\/testsuites>$/d' .exhibit/junit/*.xml; echo '</testsuites>'; } > .exhibit/junit.xml;
+    exit $code; }
+  test_results: .exhibit/junit.xml
+  # Titles start with a ticket key, such as "T-401: ...", so title_after_key skips it (spec 9.1).
+  fix_signals: [label:bug, title_after_key:fix, branch:fix/]
+  # The load probe of relay-tests runs the changed test files three times at once, so it gets 20
+  # minutes, not the default 10.
+  probe_timeout_seconds: 1200
+  # A PR with one of these labels is a feature (spec 9.1). The room sets kind:feature.
+  feature_labels: [kind:feature, enhancement]
+  # Mutation (spec 9.5): Exhibit changes the PR's changed lines, one small change (a mutant) at a
+  # time, and counts how many the tests notice. Tests that pass but notice nothing are the gap that
+  # the five planted bugs of Exhibit's field test found (Exhibit's docs/field/canaries.md): with no
+  # mutation rule, all five got meets_policy.
+  # Most test files here start the whole server, so 493 of 682 reach the files of a small change,
+  # and two of them alone take more than 90 seconds each. So Stryker gets the 12 nearest test
+  # files: the PR's own tests, then the tests named after a changed file (pause-gate.test.ts for
+  # pause.ts), then the fewest import steps. A mutant that only a far test would kill counts as
+  # survived, so the gap asks for a test near the code, which the PR's Dev can write.
+  # The run is a sample, to keep a night short: at most one mutant for each changed line and 20
+  # for one PR. The budget is 30 minutes, and Stryker's first run may take half of it.
+  mutation_setup: "bun install --frozen-lockfile --ignore-scripts"
+  mutation_test_files: ["relay/test/*.test.ts"]
+  mutation_budget_seconds: 1800
+  mutation_per_line: 1
+  mutation_limit: 20
+  mutation_nearest_tests: 12
+
+kinds:
+  # The code that runs: the relay, the office page, and what they share, with the packages, the
+  # git hooks and CI.
+  code:
+    match: ["relay/**", "office/**", "shared/**", "index.html", "package.json", "package-lock.json", ".githooks/**", ".github/**", "eslint.config.js", "eslint-local.js", "eslint-suppressions.json"]
+    risk: medium
+    needs:
+      - tests-before-after
+      # No test that ran on the base may be gone or skipped on the head (spec 9.16).
+      - tests-kept
+      - failing-before: { when: [fix] }
+      - mutation: { min: 0.7 }
+    # The bar that this kind must reach before its meets_policy PRs can merge with no person
+    # (spec 9.15). The scorecard says whether it is met. The numbers are a first try, for the
+    # person to change: 72 PRs, each 30 days old, with a later-fixed rate of 5% or under.
+    bar: { prs: 72, wait_days: 30, later_fixed: 0.05 }
+
+  # The docs and the other Markdown files. The probe is the API document's check, which CI runs for a
+  # docs-only change.
+  docs:
+    match: ["docs/**", "**/*.md"]
+    risk: low
+    needs:
+      - probe: { name: openapi, run: "bun install --frozen-lockfile --ignore-scripts && bun relay/test/run.js relay/test/openapi.test.ts" }
+
+  # Flaky tests: 5 labeled defects (category "flaky test"). A sixth, D-066, review saw and left
+  # for later, so it is a deferral and not in source. Each was a test that raced a timer or a
+  # kept-alive connection, and passed alone but failed on a busy machine. The probe runs each test
+  # file the PR added or changed three times at once, with no shared test slots, so the machine is
+  # busy. It runs nothing when no such file changed. origin/main must be in the clone, as it is
+  # with the workflow's fetch-depth 0. set -e makes any step that fails, such as git merge-base
+  # or bun install, fail the probe, so it never passes without running the tests.
+  # The match is the whole folder, wider than the files the defects' PRs changed, because a
+  # flaky test can come in any new test file.
+  relay-tests:
+    match: ["relay/test/*.test.ts"]
+    risk: medium
+    needs:
+      - probe:
+          name: load
+          run: >-
+            set -e;
+            base="$(git merge-base HEAD origin/main)";
+            files="$(git diff --name-only --diff-filter=AM "$base" HEAD | grep -E '^relay/test/[^/]+[.]test[.]ts$' || true)";
+            if [ -z "$files" ]; then echo "No relay test file was added or changed."; exit 0; fi;
+            bun install --frozen-lockfile --ignore-scripts > /dev/null;
+            pids="";
+            for i in 1 2 3; do TEST_SLOTS=0 bun relay/test/run.js $files > "load-$i.log" 2>&1 & pids="$pids $!"; done;
+            code=0; for p in $pids; do wait "$p" || code=1; done;
+            tail -n 20 load-1.log load-2.log load-3.log; exit $code
+    source: [D-144, D-139, D-136, D-131, D-088]
+
+  # Room settings that leak into test relays: 2 labeled defects (category "Test environment
+  # leak"). In both, relay/test/helpers.ts gave each test relay the shell's settings, so a test
+  # passed on CI and failed in an office session. The probe runs the tests that start relays with
+  # a room's settings set. relay/test/run.js takes them away, so the probe uses bun test.
+  test-helpers:
+    match: ["relay/test/helpers.ts"]
+    risk: medium
+    needs:
+      - probe:
+          name: room-settings
+          run: >-
+            bun install --frozen-lockfile --ignore-scripts > /dev/null &&
+            HOME="$(mktemp -d)" RELAY_ROLLBACK=1 RELAY_WORLD=office OFFICE_HOOK_URL=http://127.0.0.1:9/hook
+            OFFICE_TICKET_TOKEN=probe OFFICE_ROOM_PROBE=1 CLAUDE_CODE_ROOM_PROBE=1
+            bun test --timeout=120000 relay/test/room-env.test.ts relay/test/rollback.test.ts
+            relay/test/restart.test.ts relay/test/review-link.test.ts
+    source: [D-135, D-092]
+
+  # Needs you: 2 labeled defects (category "Stale state"), both from PR 48, which made the Needs
+  # you list. Each showed an old hand-over after the state had moved on. A test that fails before
+  # the change would have shown each case. The requirement has no when, so it applies to every
+  # PR here: PRs here have no labels, and the pinned release v0.1.0 cannot see a feature, so
+  # when: [fix, feature] would not have applied to PR 48. A refactor here will be asked for a
+  # failing test too. The setup note says how to narrow it once a newer release is pinned.
+  needs-you:
+    match: ["relay/needs-you-plan.ts", "relay/needs-you.ts", "office/needs-you.js"]
+    risk: medium
+    needs:
+      - tests-before-after
+      - failing-before
+    source: [D-120, D-053]
+
+# Any other file.
+default:
+  risk: medium
+  needs:
+    - tests-before-after
+    - tests-kept
+
+# Rules by size (spec 9.1). On this repo's stored exhibits, 4 of the 11 PRs with more than 500
+# changed lines were fixed later, and 3 of the 85 PRs with 200 or fewer. Lock files and the lint
+# suppression list are made by tools, so their lines do not count.
+# No rule here sends a PR to a person. A big change must bring more evidence, which its Dev can
+# add: at least one test that fails on the base and passes on the head. The Dev can also split it.
+size:
+  ignore: ["bun.lock", "package-lock.json", "eslint-suppressions.json"]
+  tiers:
+    - over: 200
+      risk: high
+    - over: 500
+      needs:
+        - failing-before

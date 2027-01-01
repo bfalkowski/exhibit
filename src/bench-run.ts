@@ -39,7 +39,8 @@ async function git(cwd, args, { env, input = null }) {
 }
 
 // Makes the clone of one case in `dir` and builds its two commits. It returns { repo, base, head,
-// branch }: the clone, the two commits to check, and the branch that names the head.
+// branch, source_base, files }: the clone, the two commits to check, the branch that names the
+// head, the commit of the repo that the base comes from, and the number of changed files.
 //
 // The repo of a case is one of:
 // - { tree: DIR }: a folder of plain files. They become the one commit of a new repo.
@@ -114,7 +115,8 @@ export async function prepareCase(item, { caseDir, dir, work, env = process.env,
   // The fix signals read the branch name (spec 9.1), so the head gets the branch of the case.
   const branch = item.branch ?? `bench/${item.id}`;
   await git(repo, ['update-ref', `refs/heads/${branch}`, headCommit], { env: gitEnv });
-  return { repo, base: baseCommit, head: headCommit, branch, source_base: base };
+  const files = (await git(repo, ['diff', '--name-only', baseCommit, headCommit], { env: gitEnv })).split('\n').filter((name) => name !== '').length;
+  return { repo, base: baseCommit, head: headCommit, branch, source_base: base, files };
 }
 
 async function hasCommit(repo, ref, env) {
@@ -196,6 +198,22 @@ function lastJson(text) {
     } catch { /* not JSON, so try the line before it */ }
   }
   return null;
+}
+
+// Scores the stored exhibit of one case (its `exhibit` file) and runs nothing. It returns the
+// result line of runCase, with `stored: true` and no time. The exhibit is what a real run of
+// Exhibit said about the case at some time, so the line says nothing about the Exhibit in this
+// checkout or about the case's policy file.
+export async function storedCase(item, { caseDir }) {
+  const file = resolve(caseDir, item.exhibit);
+  let evidence;
+  try {
+    evidence = JSON.parse(await readFile(file, 'utf8'));
+  } catch (error) {
+    throw new ToolError(`case ${item.id}: cannot read the stored exhibit ${file}: ${error.message}`);
+  }
+  if (typeof evidence?.verdict !== 'string' || !Array.isArray(evidence.requirements)) throw new ToolError(`case ${item.id}: ${file} is not an exhibit.`);
+  return { id: item.id, expect: item.expect, verdict: evidence.verdict, ...outcome(item, evidence.verdict, evidence), seconds: null, stored: true };
 }
 
 // Runs a command with its output in a log file, and gives back its exit code and what it printed

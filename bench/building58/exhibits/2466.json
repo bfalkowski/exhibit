@@ -1,0 +1,477 @@
+{
+  "exhibit_version": "0.3.1",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "c4c2c1cc85803beb317ef0bc6e51e85433ca8c2f889e5ac00142e09589377e0d"
+  },
+  "repo": "bfalkowski/Building58",
+  "pr": 2466,
+  "base": "2c45ef864361bcc1ea50f71a6a2f659aa296a61b",
+  "head": "924c795b73a9a4f48daaa66b584a32a6748be795",
+  "classification": {
+    "kinds": [
+      "code",
+      "relay-tests"
+    ],
+    "risk": "high",
+    "fix": true,
+    "fix_signal": "label:bug",
+    "feature": false,
+    "feature_signal": null,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 235,
+    "size_tiers": [
+      200
+    ],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "met",
+      "details": {
+        "base": {
+          "passed": 4003,
+          "failed": 0,
+          "skipped": 10,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 4003,
+          "failed": 0,
+          "skipped": 10,
+          "flaky": 0
+        },
+        "failed_on_head": [],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 1506735
+    },
+    {
+      "type": "tests-kept",
+      "params": {},
+      "kinds": [
+        "code"
+      ],
+      "status": "missing",
+      "details": {
+        "ran_on_base": 4003,
+        "removed": [
+          "relay/test/autopilot-plan.test.ts > an approved, unblocked Ready ticket with no repo is named as skipped, and one with a repo is not",
+          "relay/test/relay-behind-rollback.test.ts > the poll skips the commit that failed and takes a newer main",
+          "relay/test/seen-twice.test.ts > a lesson ticket takes the repo of the tickets of its sightings, the newest first, and a lesson with none keeps its own"
+        ],
+        "skipped": []
+      },
+      "author": "builder",
+      "duration_ms": 2
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "met",
+      "details": {
+        "test_files": [
+          "relay/test/container-rollback.test.ts",
+          "relay/test/push-short.test.ts",
+          "relay/test/relay-behind-rollback.test.ts",
+          "relay/test/rollback-ticket-plan.test.ts",
+          "relay/test/rollback-ticket.test.ts",
+          "relay/test/rollback.test.ts",
+          "relay/test/update-limit.test.ts",
+          "relay/test/update-steps.test.ts"
+        ],
+        "tests": [
+          {
+            "name": "relay/test/container-rollback.test.ts > a container room goes back to its last good commit, keeps its sessions, records the incident, and refuses the next Update",
+            "on_base": "failed"
+          },
+          {
+            "name": "relay/test/push-short.test.ts > each kind of push has a title of 50 and a body of 120 at most, the title in the title field, and one log line without topic or address",
+            "on_base": "failed"
+          },
+          {
+            "name": "relay/test/relay-behind-rollback.test.ts > the poll tries the commit that failed once more, skips it after two failures and takes a newer main",
+            "on_base": "failed"
+          },
+          {
+            "name": "relay/test/rollback-ticket-plan.test.ts > a later failed commit adds a note while the ticket is open and files a new one once it is closed; a refused filing waits",
+            "on_base": "failed"
+          },
+          {
+            "name": "relay/test/rollback-ticket.test.ts > a rollback files one ticket per failed commit, and the folder stays on main, so main moving past it brings an Update",
+            "on_base": "failed"
+          },
+          {
+            "name": "relay/test/rollback.test.ts > Update goes back to the last good commit when the new relay fails its check",
+            "on_base": "failed"
+          },
+          {
+            "name": "relay/test/update-limit.test.ts > a commit that failed once is tried again, and one that failed twice is not tried a third time",
+            "on_base": "failed"
+          },
+          {
+            "name": "relay/test/update-limit.test.ts > with a failing step 3 and a good head, the way goes straight to the head",
+            "on_base": "failed"
+          },
+          {
+            "name": "relay/test/update-steps.test.ts > Update goes through merges one at a time, by itself",
+            "on_base": "failed"
+          }
+        ],
+        "passed_on_base": [
+          "relay/test/container-rollback.test.ts > .env.example names both settings and how to turn rollback off",
+          "relay/test/container-rollback.test.ts > compose.yaml turns rollback on by default, keeps the state in the volume, and .env can turn it off",
+          "relay/test/container-rollback.test.ts > with RELAY_ROLLBACK=0 in .env, the supervisor runs no rollback check",
+          "relay/test/container-rollback.test.ts > with RELAY_ROLLBACK=1 in .env, the supervisor runs rollback check",
+          "relay/test/push-short.test.ts > a longer title or body is cut at a word with no error, on ntfy and on a webhook",
+          "relay/test/push-short.test.ts > a push for a high item alone gives none with the default settings, a pause by the person gives none, a quiet room gives one",
+          "relay/test/relay-behind-rollback.test.ts > a folder left off main files one Needs you item at once with the command, and clears when it is back",
+          "relay/test/relay-behind-rollback.test.ts > without a rollback the poll starts an Update for a newer main as before",
+          "relay/test/rollback.test.ts > a rollback never touches changes to tracked files",
+          "relay/test/rollback.test.ts > a rollback runs bun install when the lockfile differs",
+          "relay/test/rollback.test.ts > a rollback runs bun install when the lockfile differs, and starts the relay anyway when bun install fails",
+          "relay/test/rollback.test.ts > a rollback to a commit with no session host stops the host, so the old relay brings each session back once",
+          "relay/test/rollback.test.ts > a test relay runs no rollback check unless the test asks, even from a shell with RELAY_ROLLBACK=1",
+          "relay/test/rollback.test.ts > plan: when a failed check rolls back",
+          "relay/test/rollback.test.ts > the record of the last good commit belongs to one folder",
+          "relay/test/rollback.test.ts > the tail keeps the last lines a relay printed, and a rollback keeps them without keys",
+          "relay/test/update-steps.test.ts > resume: what a relay that just started does with the loop it finds",
+          "relay/test/update-steps.test.ts > the steps: each merge on main's own line, oldest first, and commits pushed straight to main after the last"
+        ],
+        "did_not_load_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 1577296
+    },
+    {
+      "type": "mutation",
+      "params": {
+        "min": 0.7
+      },
+      "kinds": [
+        "code"
+      ],
+      "status": "failed",
+      "details": {
+        "killed": 8,
+        "timeout": 0,
+        "survived": 4,
+        "no_coverage": 8,
+        "not_valid": 0,
+        "ignored": 0,
+        "n": 20,
+        "catch_rate": 0.4,
+        "interval_95": [
+          0.1911,
+          0.6395
+        ],
+        "equivalent": 0,
+        "complete": true,
+        "budget_seconds": 1800,
+        "mutated": [
+          {
+            "path": "relay/relay-behind.ts",
+            "lines": [
+              [
+                5,
+                5
+              ],
+              [
+                16,
+                16
+              ],
+              [
+                41,
+                41
+              ]
+            ]
+          },
+          {
+            "path": "relay/rollback-ticket.ts",
+            "lines": [
+              [
+                1,
+                4
+              ],
+              [
+                9,
+                12
+              ],
+              [
+                31,
+                31
+              ],
+              [
+                41,
+                41
+              ],
+              [
+                47,
+                49
+              ],
+              [
+                60,
+                60
+              ],
+              [
+                67,
+                67
+              ],
+              [
+                97,
+                97
+              ],
+              [
+                100,
+                100
+              ],
+              [
+                109,
+                110
+              ]
+            ]
+          },
+          {
+            "path": "relay/update-steps.ts",
+            "lines": [
+              [
+                6,
+                9
+              ],
+              [
+                35,
+                45
+              ],
+              [
+                64,
+                64
+              ]
+            ]
+          },
+          {
+            "path": "relay/update.ts",
+            "lines": [
+              [
+                22,
+                24
+              ],
+              [
+                448,
+                457
+              ],
+              [
+                460,
+                460
+              ],
+              [
+                529,
+                529
+              ]
+            ]
+          }
+        ],
+        "test_files": [
+          "relay/test/container-rollback.test.ts",
+          "relay/test/push-short.test.ts",
+          "relay/test/relay-behind-line.test.ts",
+          "relay/test/relay-behind-rollback.test.ts",
+          "relay/test/rollback-ticket-plan.test.ts",
+          "relay/test/rollback-ticket.test.ts",
+          "relay/test/rollback.test.ts",
+          "relay/test/update-container-files.test.ts",
+          "relay/test/update-left-off.test.ts",
+          "relay/test/update-limit.test.ts",
+          "relay/test/update-steps.test.ts",
+          "relay/test/update-waits-for-starts.test.ts"
+        ],
+        "test_selection": "reach",
+        "test_files_reaching": 477,
+        "nearest_tests": 12,
+        "output": ".exhibit/mutation/output.log",
+        "sample": {
+          "per_line": 1,
+          "limit": 20,
+          "not_tested": 122
+        },
+        "survivors": [
+          {
+            "file": "relay/rollback-ticket.ts",
+            "line": 41,
+            "column": 87,
+            "line_text": "const pushOf = (ticket, back, pr?) => ({ title: ticket + ' Room runs old code', body: 'Open the room: it runs old cod...",
+            "mutator": "StringLiteral",
+            "original": "'Open the room: it runs old code, since '",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/rollback-ticket.ts",
+            "line": 48,
+            "column": 16,
+            "line_text": "try { return (await steps.list(dir, back.running, back.failed)).map((x) => x.pr).filter(Boolean).pop() || null; } cat...",
+            "mutator": "MethodExpression",
+            "original": "(await steps.list(dir, back.running, back.failed)).map((x) => x.pr).filter(Boolean)",
+            "replacement": "(await steps.list(dir, back.running, back.failed)).map(x => x.pr)"
+          },
+          {
+            "file": "relay/rollback-ticket.ts",
+            "line": 110,
+            "column": 143,
+            "line_text": "chat.announce(channel, 'Update went back to ' + short(back.running) + ' since ' + short(back.failed) + ' failed its c...",
+            "mutator": "StringLiteral",
+            "original": "' times, so the relay filed '",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/update-steps.ts",
+            "line": 41,
+            "column": 66,
+            "line_text": "return { take: after.slice(-1), blocked: all[blockedAt], jump: after.length > 0 };",
+            "mutator": "ConditionalExpression",
+            "original": "after.length > 0",
+            "replacement": "true"
+          }
+        ],
+        "no_coverage_mutants": [
+          {
+            "file": "relay/update-steps.ts",
+            "line": 36,
+            "column": 71,
+            "line_text": "const strikes = (history, sha) => (Array.isArray(history) ? history : []).filter((r) => r && r.failed === sha).length;",
+            "mutator": "ArrayDeclaration",
+            "original": "[]",
+            "replacement": "[\"Stryker was here\"]"
+          },
+          {
+            "file": "relay/update-steps.ts",
+            "line": 44,
+            "column": 14,
+            "line_text": "+ (newer ? 'The newer main changes no relay file since it, so it holds the same code.' : 'It waits until a newer comm...",
+            "mutator": "StringLiteral",
+            "original": "'The newer main changes no relay file since it, so it holds the same code.'",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/update.ts",
+            "line": 448,
+            "column": 176,
+            "line_text": "try { all = await steps.list(DIR, from, to); } catch (e) { return [409, { ok: false, error: 'pull_failed', message: '...",
+            "mutator": "MethodExpression",
+            "original": "to.slice(0, 7)",
+            "replacement": "to"
+          },
+          {
+            "file": "relay/update.ts",
+            "line": 451,
+            "column": 7,
+            "line_text": "if (routed.blocked) {",
+            "mutator": "ConditionalExpression",
+            "original": "routed.blocked",
+            "replacement": "true"
+          },
+          {
+            "file": "relay/update.ts",
+            "line": 453,
+            "column": 27,
+            "line_text": "const newer = head && (await tasks.git(DIR, ['diff', '--name-only', routed.blocked.sha, head.sha]).catch(() => '')).s...",
+            "mutator": "MethodExpression",
+            "original": "(await tasks.git(DIR, ['diff', '--name-only', routed.blocked.sha, head.sha]).catch(() => '')).split('\\n').some(isRela...",
+            "replacement": "(await tasks.git(DIR, ['diff', '--name-only', routed.blocked.sha, head.sha]).catch(() => '')).split('\\n').every(isRel..."
+          },
+          {
+            "file": "relay/update.ts",
+            "line": 454,
+            "column": 129,
+            "line_text": "if (!newer) { const message = steps.blockedWords(routed.blocked, !!head); ctx.log('Update: ' + message); return [409,...",
+            "mutator": "BooleanLiteral",
+            "original": "false",
+            "replacement": "true"
+          },
+          {
+            "file": "relay/update.ts",
+            "line": 455,
+            "column": 87,
+            "line_text": "skipped = ' ' + steps.name(routed.blocked) + ' failed its check ' + steps.TRIES + ' times, so Update goes past it to ...",
+            "mutator": "StringLiteral",
+            "original": "' times, so Update goes past it to '",
+            "replacement": "\"\""
+          },
+          {
+            "file": "relay/update.ts",
+            "line": 460,
+            "column": 89,
+            "line_text": "const words = 'Fetched ' + from.slice(0, 7) + '..' + to.slice(0, 7) + ':' + skipped + ' ' + all.length + (all.length ...",
+            "mutator": "StringLiteral",
+            "original": "' '",
+            "replacement": "\"\""
+          }
+        ],
+        "timeout_mutants": [],
+        "test_runner_crash_mutants": [],
+        "equivalent_mutants": []
+      },
+      "author": "builder",
+      "duration_ms": 65035
+    },
+    {
+      "type": "probe",
+      "params": {
+        "name": "load",
+        "run": "set -e; base=\"$(git merge-base HEAD origin/main)\"; files=\"$(git diff --name-only --diff-filter=AM \"$base\" HEAD | grep -E '^relay/test/[^/]+[.]test[.]ts$' || true)\"; if [ -z \"$files\" ]; then echo \"No relay test file was added or changed.\"; exit 0; fi; bun install --frozen-lockfile --ignore-scripts > /dev/null; pids=\"\"; for i in 1 2 3; do TEST_SLOTS=0 bun relay/test/run.js $files > \"load-$i.log\" 2>&1 & pids=\"$pids $!\"; done; code=0; for p in $pids; do wait \"$p\" || code=1; done; tail -n 20 load-1.log load-2.log load-3.log; exit $code"
+      },
+      "kinds": [
+        "relay-tests"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 1200,
+        "output": ".exhibit/probes/load/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 123
+    }
+  ],
+  "verdict": "needs_person",
+  "gaps": [
+    {
+      "type": "tests-kept",
+      "status": "missing",
+      "how_to_fix": "3 tests that ran on the base are not in the head's results: relay/test/autopilot-plan.test.ts > an approved, unblocked Ready ticket with no repo is named as skipped, and one with a repo is not; relay/test/relay-behind-rollback.test.ts > the poll skips the commit that failed and takes a newer main; relay/test/seen-twice.test.ts > a lesson ticket takes the repo of the tickets of its sightings, the newest first, and a lesson with none keeps its own. Put them back. If the change renamed a test, or the test was right to go, a person must confirm it."
+    },
+    {
+      "type": "mutation",
+      "status": "failed",
+      "how_to_fix": "12 of 20 mutants on the changed lines survived, so the catch rate is 0.40, with the 95% interval 0.19 to 0.64. Exhibit tested a sample of the JavaScript and TypeScript mutants, at most 1 for each changed line and at most 20 in all, so 122 mutants were not tested. The policy's min is 0.7. For each surviving mutant listed in summary.md, add a test that fails on the mutant and passes on the code. A survivor that cannot change what the code does (an equivalent mutant) needs a person to judge it: a person can mark it under equivalent_mutants in the policy, and later runs on the same code then leave it out (spec 9.5)."
+    }
+  ],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 5,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2026-12-31T11:37:32.103Z"
+}

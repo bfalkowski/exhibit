@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gapNames, outcome, parseCases, pointsAt, renderReport, score, selectCases } from '../src/bench.ts';
-import { BENCH_POLICY, prepareCase } from '../src/bench-run.ts';
+import { BENCH_POLICY, prepareCase, storedCase } from '../src/bench-run.ts';
 import { bench } from '../scripts/bench.ts';
 import { ToolError } from '../src/tool-error.ts';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
@@ -279,4 +279,60 @@ test('the bench refuses a case name that is not in the file, and a bad --jobs', 
   let listed = '';
   await bench(['--list', 'clean-docs'], { ...io, stdout: { write: (text) => { listed += text; } } });
   assert.match(listed, /^clean {2}clean-docs /);
+});
+
+test('a case can name a stored exhibit, and storedCase scores it with no run', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'exhibit-bench-stored-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'passed.json'), JSON.stringify({ verdict: 'meets_policy', requirements: [], gaps: [] }));
+  writeFileSync(join(dir, 'stopped.json'), JSON.stringify({ verdict: 'needs_person', requirements: [survivor], gaps: [{ type: 'mutation', status: 'failed' }] }));
+  writeFileSync(join(dir, 'other.json'), JSON.stringify({ hello: 1 }));
+  const { cases } = parseCases(file('  - { id: a, expect: clean, patch: a.patch, exhibit: passed.json }\n  - { id: b, expect: clean, patch: a.patch, exhibit: stopped.json }\n  - { id: c, expect: clean, patch: a.patch, exhibit: other.json }\n  - { id: d, expect: clean, patch: a.patch, exhibit: none.json }\n'));
+  assert.deepEqual(await storedCase(cases[0], { caseDir: dir }), { id: 'a', expect: 'clean', verdict: 'meets_policy', result: 'passed', points: null, gaps: [], seconds: null, stored: true });
+  assert.deepEqual(await storedCase(cases[1], { caseDir: dir }), { id: 'b', expect: 'clean', verdict: 'needs_person', result: 'false_alarm', points: null, gaps: ['mutation:failed'], seconds: null, stored: true });
+  await assert.rejects(storedCase(cases[2], { caseDir: dir }), (error) => error instanceof ToolError && /case c: .*other\.json is not an exhibit/.test(error.message));
+  await assert.rejects(storedCase(cases[3], { caseDir: dir }), (error) => error instanceof ToolError && /case d: cannot read the stored exhibit/.test(error.message));
+  assert.throws(() => parseCases(file('  - { id: a, expect: clean, patch: a.patch, exhibit: 3 }\n')), /cases\[0\]\.exhibit must be text/);
+});
+
+test('--stored scores the stored exhibits of the Building58 night, and refuses a file with none', async () => {
+  let stdout = '';
+  const io = { cwd: ROOT, env: process.env, stdout: { write: (text) => { stdout += text; } }, stderr: { write: () => {} } };
+  await bench(['--cases', 'bench/building58/cases.yml', '--stored', '--json'], io);
+  const run = JSON.parse(stdout);
+  assert.deepEqual(run.results.map((item) => [item.id, item.result]), [['pr-2463', 'false_alarm'], ['pr-2464', 'false_alarm'], ['pr-2466', 'false_alarm'], ['pr-2468', 'false_alarm'], ['pr-2469', 'passed'], ['pr-2471', 'false_alarm'], ['pr-2472', 'false_alarm']]);
+  assert.deepEqual([run.score.false_alarm_rate.k, run.score.false_alarm_rate.n, run.score.catch_rate.n], [6, 7, 0]);
+  assert.equal(run.score.gaps_on_clean['mutation:failed'], 5);
+  // The text report says that nothing ran, and how many cases it left out.
+  stdout = '';
+  await bench(['--cases', 'bench/building58/cases.yml', '--stored'], io);
+  assert.match(stdout, /^FALSE ALARM {2}clean {2}pr-2468 {2}needs_person {4}stored {2}mutation:failed$/m);
+  assert.match(stdout, /^Nothing ran: each line is the exhibit that a real run stored\.\nLeft out: 12 cases have no stored exhibit\.\n$/m);
+  // The tiny cases have no stored exhibit.
+  await assert.rejects(bench(['--stored'], io), (error) => error instanceof ToolError && /no case of this run names a stored exhibit/.test(error.message));
+});
+
+test('the Building58 case file is valid: 7 clean PRs with a stored exhibit, and 12 cases with a bug', () => {
+  const { cases } = parseCases(readFileSync(join(ROOT, 'bench/building58/cases.yml'), 'utf8'));
+  assert.equal(cases.filter((item) => item.expect === 'clean' && item.exhibit !== undefined).length, 7);
+  assert.equal(cases.filter((item) => item.expect === 'bug').length, 12);
+  for (const item of cases) {
+    // Each file that a case names is there, and each stored exhibit is for the commits of its case.
+    for (const path of [item.policy, item.patch, item.exhibit].filter((name) => name !== undefined)) assert.ok(readFileSync(join(ROOT, 'bench/building58', path), 'utf8').length > 0, path);
+    if (item.exhibit === undefined) continue;
+    const stored = JSON.parse(readFileSync(join(ROOT, 'bench/building58', item.exhibit), 'utf8'));
+    assert.deepEqual([stored.base, stored.head, `pr-${stored.pr}`], [item.base, item.head, item.id]);
+  }
+});
+
+test('--prepare builds the commits of a case and runs no check', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'exhibit-bench-prepare-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'home'));
+  let stdout = '';
+  await bench(['--prepare', 'clean-fix', 'clean-docs'], { cwd: dir, env: gitEnv(join(dir, 'home')), stdout: { write: (text) => { stdout += text; } }, stderr: { write: () => {} } });
+  assert.match(stdout, /^clean-fix: base [0-9a-f]{7} \(from [0-9a-f]{7}\), head [0-9a-f]{7}, branch fix\/empty-order-shipping, 2 changed files\nclean-docs: base [0-9a-f]{7} \(from [0-9a-f]{7}\), head [0-9a-f]{7}, branch bench\/clean-docs, 1 changed file\n$/);
+  // No check ran, so there is no exhibit and no results file.
+  assert.throws(() => readFileSync(join(dir, '.exhibit/bench/out/results.json')), /ENOENT/);
+  assert.throws(() => readFileSync(join(dir, '.exhibit/bench/work/cases/clean-fix/repo/.exhibit/evidence.json')), /ENOENT/);
 });

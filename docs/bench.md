@@ -20,6 +20,8 @@ This runs the cases in [bench/tiny/cases.yml](../bench/tiny/cases.yml), one at a
 - `bun scripts/bench.ts --jobs 4` runs 4 cases at a time. The tiny cases then take about 9 seconds.
 - `bun scripts/bench.ts bug-off-by-one 'clean-*' fix` runs only some cases. Each word is a case id, an id with `*`, or a tag.
 - `bun scripts/bench.ts --list` prints the cases and runs nothing.
+- `bun scripts/bench.ts --prepare` builds the commits of each case and runs no check. Use it to see that a new case file works.
+- `bun scripts/bench.ts --stored` scores the exhibit that a real run stored for each case, and runs nothing.
 - `bun scripts/bench.ts --policy FILE` checks every case by the policy in FILE, in place of the policy that the case file names. Use it to try a change to a policy.
 - `bun scripts/bench.ts --exhibit DIR` scores the Exhibit checkout in DIR, in place of this one. Use it to compare `main` with a branch.
 - `bun scripts/bench.ts --cases FILE` runs another case file.
@@ -86,7 +88,72 @@ What the four cases that were not caught say:
 - `bug-agreed-wrong-answer`: the tests assert the wrong answer, so every check agrees with the bug. Only a check from outside the change could see it, such as a hidden probe or a test that a second author writes from the ticket.
 - `bug-untested-input`: the tests kill every mutant on the changed lines. The bug is an input that no test tries, an empty cart. There is no guard in the code, so there is no condition for `condition-pairs` to name.
 
-The tiny cases say nothing about false alarms on a real repo. Each clean case here has strong tests and no flaky test. Cases from real pull requests come next.
+The tiny cases say nothing about false alarms on a real repo. Each clean case here has strong tests and no flaky test. The Building58 cases below are from real pull requests.
+
+## The Building58 cases
+
+[bench/building58/cases.yml](../bench/building58/cases.yml) holds 19 cases from Building58, a real repo that an office room builds:
+
+- **7 clean cases**, tag `night-2026-12-30`: the pull requests of the nightly Exhibit run of 2026-12-30, the first night with the mutation rule. Each one was reviewed and merged, and no later fix was traced to it by 2027-01-01. Two days is short, so `clean` is the best label we have, and not a sure one. Each case names the exhibit that the run stored. The policy is Building58's `evidence.yml` of that night, [bench/building58/policy-2026-12-30.yml](../bench/building58/policy-2026-12-30.yml).
+- **5 cases with a bug**, tag `canary`: the bugs planted by hand for ticket 258 ([field/canaries.md](field/canaries.md)), on Building58 at 145143a, with the policy of those runs.
+- **7 cases with a bug**, tag `szz`: pull requests that brought a bug which a later PR fixed. SZZ linked each fix to its PR, and a person kept the link ([field/building58-labels.jsonl](field/building58-labels.jsonl)). Defects in the tests only, such as a flaky test, are left out. These cases name no texts for the bug yet.
+
+One run of Building58's tests takes about 25 minutes, and the tests fail when the machine is busy. So these cases were not run for this page. Two commands check them without a test run.
+
+The first scores the exhibits that the real night stored:
+
+```
+$ bun scripts/bench.ts --cases bench/building58/cases.yml --stored
+Exhibit bench, stored exhibits of bench/building58/cases.yml: 7 cases
+
+FALSE ALARM  clean  pr-2463  needs_person    stored  failing-before:missing
+FALSE ALARM  clean  pr-2464  needs_person    stored  tests-before-after:failed, tests-kept:missing, mutation:failed
+FALSE ALARM  clean  pr-2466  needs_person    stored  tests-kept:missing, mutation:failed
+FALSE ALARM  clean  pr-2468  needs_person    stored  mutation:failed
+ok           clean  pr-2469  meets_policy    stored
+FALSE ALARM  clean  pr-2471  needs_person    stored  tests-before-after:failed, tests-kept:missing, mutation:failed
+FALSE ALARM  clean  pr-2472  needs_person    stored  mutation:failed
+
+Catch rate: no cases with a bug in this run
+False alarm rate: 6 of 7 clean cases (0.86, 95% interval 0.42 to 1.00)
+Gaps on clean cases: mutation:failed (5), tests-kept:missing (3), tests-before-after:failed (2), failing-before:missing (1)
+Errors: 0
+Nothing ran: each line is the exhibit that a real run stored.
+Left out: 12 cases have no stored exhibit.
+```
+
+This is the number to bring down: 6 of 7 good pull requests went to a person. Mutation is in 5 of the 6, `tests-kept` in 3, and a failed test in 2. A stored score is a record of that night, made by Exhibit 0.3.1 in the GitHub Action. It does not change when Exhibit or the policy changes. To see what a change does, the cases must run.
+
+The second builds the two commits of every case, so it shows that each commit can be fetched and each patch applies:
+
+```
+$ bun scripts/bench.ts --cases bench/building58/cases.yml --prepare
+pr-2463: base 34089ce (from c25e86c), head fa6a51d, branch task/B58-236-a-relay-filed-ticket-with-no-repo-sits-i-742455, 5 changed files
+pr-2464: base 7a925cf (from a6e80b2), head bfffb43, branch task/B58-235-relay-check-a-pr-that-says-a-part-is-not-8c4083, 5 changed files
+...
+canary-1: base f300b12 (from 145143a), head 5dd1c36, branch canary/1-twins-refactor, 2 changed files
+...
+szz-pr-27: base f807d3c (from db027bc), head d4dd39b, branch task/manager-office, 14 changed files
+```
+
+It clones Building58 from GitHub once, into `.exhibit/bench/work/repos`, and takes about 30 seconds.
+
+To run the cases for real, pick a quiet machine and a tag. The first run makes every test run, and later runs read them from the test cache:
+
+```
+bun scripts/bench.ts --cases bench/building58/cases.yml canary
+```
+
+- The 5 canaries share one base, so they need 6 runs of the tests, and 7 with the run on the base with the test files of canary 4. That is about 3 hours the first time.
+- The 7 clean cases need 13 runs of the tests, or more when a test fails: 6 bases, because two cases share one, and 7 heads.
+- After that, a change to the policy's needs, or to mutation, is scored in minutes: only mutation, the probes and the other checks run.
+
+What a run of these cases will not match in the real night:
+
+- **The base.** The bench takes the merge base of the base and the head. The nightly run took the tip of the base branch, and for `pr-2464`, `pr-2466` and `pr-2471` the base branch had moved on (the "from" commit above is not the base in the stored exhibit). Ticket 487 says that a base that moved on makes `tests-kept` name tests as removed, and those three are the cases with `tests-kept:missing`.
+- **The fix signal.** `pr-2463` and `pr-2466` carry the label `bug`, so the real check saw a fix. A bench case has no pull request, so Exhibit sees only the branch name, and `failing-before` with `when: [fix]` is not asked for.
+- **The machine.** Two of the stored exhibits have a failed test. Building58's tests fail under load, so a run on another machine can differ.
+- **The `szz` cases are not tried.** They use the policy of the canary runs. Nobody has checked that its test command still works on each of those old commits.
 
 ## The cases
 
@@ -120,6 +187,7 @@ cases:
 - `branch` is the branch name of the change. Without a pull request, the branch name is the only fix signal, so a case that is a fix uses a name such as `fix/x` with `branch:fix/` in the policy's `fix_signals`.
 - `expect` is `clean` or `bug`. A case with a bug has `bug.note`, which says what the bug is, and can have `bug.points`, the texts that a gap must hold to point at the bug.
 - `tags` are free words to pick cases by.
+- `exhibit` is an exhibit that a real run stored for the case. `--stored` scores these files and runs nothing.
 
 To add a tiny case, change the files of `bench/tiny/repo` in a scratch copy, save the change with `git diff` as a patch, and add the case to the file. A case with a bug needs tests that pass, or it only checks that Exhibit sees red tests.
 
@@ -187,6 +255,7 @@ Use the cache to try ideas many times a day. Before a number goes into a decisio
 
 ## What the bench does not show yet
 
-- It has no cases from real pull requests yet.
+- The Building58 cases have not run on the bench yet. Only their stored exhibits are scored.
+- The 7 clean cases of Building58 are two days old, so a later fix can still turn one into a case with a bug.
 - A case has no pull request, so Exhibit sees no title, body or labels. Only the branch name can mark a fix.
 - It does not plant bugs by itself. A person writes each case.
