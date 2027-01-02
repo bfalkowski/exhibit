@@ -385,6 +385,14 @@ test('tests-kept is a bare evidence item in a kind, in default and in a size tie
   await refuses(t, 'default:\n  risk: medium\n  needs: [tests-keep]\n', /^evidence\.yml default\.needs\[0\] has the unknown item type "tests-keep"\. The types are tests-before-after, tests-kept, failing-before, mutation, condition-pairs and probe\.$/);
 });
 
+test('settings.mutation_leave_out takes a list of Stryker mutator names', async (t) => {
+  const policy = await readPolicy(folderWith(t, 'version: 3\nsettings:\n  mutation_leave_out: [StringLiteral, Regex]\n'));
+  assert.deepEqual(policy.settings.mutation_leave_out, ['StringLiteral', 'Regex']);
+  await refuses(t, 'settings:\n  mutation_leave_out: [Strings]\n', /^evidence\.yml settings\.mutation_leave_out/);
+  await refuses(t, 'settings:\n  mutation_leave_out: []\n', /^evidence\.yml settings\.mutation_leave_out /);
+  await refuses(t, 'settings:\n  mutation_leave_out: StringLiteral\n', /^evidence\.yml settings\.mutation_leave_out /);
+});
+
 test('settings.mutation_every_test takes true or false', async (t) => {
   const policy = await readPolicy(folderWith(t, 'version: 3\nsettings:\n  mutation_every_test: true\n'));
   assert.equal(policy.settings.mutation_every_test, true);

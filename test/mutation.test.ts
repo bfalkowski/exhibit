@@ -1400,3 +1400,57 @@ test('settings.mutation_every_test reaches Stryker and the result, and the gap n
   assert.doesNotMatch(on.result.how_to_fix, /mutation_every_test/);
   assert.match(describeMutation(on.result.details), /Each mutant ran every one of the 1 test files that Stryker got, the ones that ran its code first, until one failed \(settings\.mutation_every_test\)\./);
 });
+
+// Code whose line 2 has a text and an operator, and a test that checks neither the words of the
+// text nor the sign, so Stryker has mutants of more than one kind there.
+const TEXT_FILES = {
+  'src/note.js': "export function note(count) {\n  return count + 1 > 2 ? 'many' : 'few';\n}\n",
+  'test/note.test.js': "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { note } from '../src/note.js';\ntest('a note is a text', () => { assert.equal(typeof note(5), 'string'); assert.equal(typeof note(0), 'string'); });\n"
+};
+
+test('with leaveOut, Stryker does not test a mutant of a kind in the list, and tests the others', async (t) => {
+  const fixture = buildRepo(t, { heads: { text: TEXT_FILES } });
+  execFileSync('git', ['checkout', '-q', 'text'], { cwd: fixture.repo, env: gitEnv(fixture.home) });
+  const run = async (leaveOut) => {
+    const runs = mkdtempSync(join(fixture.home, 'runs-'));
+    const outcome = await runStrykerProcess({ root: fixture.repo, mutate: ['src/note.js:2-2'], testFiles: ['test/note.test.js'], budgetSeconds: 120, seed: 'f'.repeat(40), logFile: join(runs, 'output.log'), env: gitEnv(fixture.home), dryRunTimeoutMinutes: undefined, leaveOut });
+    assert.equal(outcome.complete, true, JSON.stringify(outcome));
+    const statusesOf = (kind) => [...new Set(outcome.mutants.filter((mutant) => (mutant.mutatorName === 'StringLiteral') === (kind === 'text')).map((mutant) => mutant.status))];
+    return { text: statusesOf('text'), other: statusesOf('other') };
+  };
+  // Without the list, the mutants that change a text are tested, and the weak test lets them live.
+  assert.deepEqual(await run(null), { text: ['Survived'], other: ['Survived'] });
+  // With StringLiteral in the list, they are Ignored. A mutant of another kind is still tested.
+  assert.deepEqual(await run(['StringLiteral']), { text: ['Ignored'], other: ['Survived'] });
+});
+
+test('settings.mutation_leave_out reaches Stryker, and the left out mutants do not count in the catch rate', async (t) => {
+  const at = (options, mutatorName, status) => ({ fileName: join(options.root, 'src/inside.js'), location: { start: { line: 2, column: 10 }, end: { line: 2, column: 22 } }, mutatorName, replacement: '""', status });
+  const run = async (settings: object, mutants) => {
+    let asked;
+    const runStryker: any = async (options) => {
+      asked = options;
+      return { mutants: mutants.map(([kind, status]) => at(options, kind, status)), complete: true, timedOut: false, code: 0, signal: null };
+    };
+    const context = collectorRepo(t, { 'src/inside.js': NEW_CODE, 'test/inside.test.js': WEAK_TEST }, { mutation_test_files: ['test/*.test.js'], ...settings });
+    return { result: await mutationCollector({ runStryker })({ params: { min: 0.8 } }, context), asked };
+  };
+
+  // Off: Stryker is not asked for it. The two text mutants survive and count: 1 of 3 is under 0.8.
+  const off = await run({}, [['EqualityOperator', 'Killed'], ['StringLiteral', 'Survived'], ['StringLiteral', 'Survived']]);
+  assert.equal(off.asked.leaveOut, undefined);
+  assert.equal(off.result.details.left_out_kinds, undefined);
+  assert.deepEqual([off.result.status, off.result.details.n, off.result.details.ignored], ['failed', 3, 0]);
+  assert.doesNotMatch(describeMutation(off.result.details), /mutation_leave_out/);
+
+  // On: Stryker gets the list and gives the text mutants back as Ignored. 1 of 1 counts.
+  const on = await run({ mutation_leave_out: ['StringLiteral'] }, [['EqualityOperator', 'Killed'], ['StringLiteral', 'Ignored'], ['StringLiteral', 'Ignored']]);
+  assert.deepEqual(on.asked.leaveOut, ['StringLiteral']);
+  assert.deepEqual(on.result.details.left_out_kinds, ['StringLiteral']);
+  assert.deepEqual([on.result.status, on.result.details.n, on.result.details.ignored, on.result.details.catch_rate], ['met', 1, 2, 1]);
+  assert.match(describeMutation(on.result.details), /Mutants of the kind StringLiteral were not tested and do not count \(settings\.mutation_leave_out\)\./);
+
+  // On, and a mutant of another kind survives: the requirement still fails.
+  const weak = await run({ mutation_leave_out: ['StringLiteral'] }, [['EqualityOperator', 'Survived'], ['StringLiteral', 'Ignored']]);
+  assert.deepEqual([weak.result.status, weak.result.details.n], ['failed', 1]);
+});
