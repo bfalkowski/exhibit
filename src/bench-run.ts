@@ -20,11 +20,17 @@ export const BENCH_POLICY = 'evidence.bench.yml';
 // same commits, and two runs can be compared.
 const WHO = { GIT_AUTHOR_NAME: 'Exhibit bench', GIT_AUTHOR_EMAIL: 'bench@example.com', GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_NAME: 'Exhibit bench', GIT_COMMITTER_EMAIL: 'bench@example.com', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 
-// The env for git and for Exhibit: the env of the bench without the GIT_ variables, such as the
-// GIT_DIR that git sets in a hook, and with no user or system git config.
+// The env of the bench without the GIT_ variables, such as the GIT_DIR that git sets in a hook.
+function withoutGit(env) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('GIT_')));
+}
+
+// The env for the git commands of the bench itself: no GIT_ variables, and no user or system git
+// config, so the commits of a case are the same on each computer. Exhibit does not get this env.
+// It gets withoutGit(env), because GIT_CONFIG_GLOBAL reaches the tests of the case's repo, and a
+// test that writes a .gitconfig in a home folder of its own then fails: git ignores that file.
 function cleanEnv(env, extra = {}) {
-  const kept = Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('GIT_')));
-  return { ...kept, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', ...extra };
+  return { ...withoutGit(env), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', ...extra };
 }
 
 async function git(cwd, args, { env, input = null }) {
@@ -166,7 +172,7 @@ export async function runCase(item, { caseDir, work, out, exhibit, env = process
   try {
     const prepared = await prepareCase(item, { caseDir, dir: join(work, 'cases', item.id), work, env, policyFile });
     const args = ['check', '--base', prepared.base, '--head', prepared.branch, '--policy', BENCH_POLICY, '--json', ...(testCache ? ['--test-cache', testCache] : [])];
-    const { stdout } = await command([...exhibit, ...args], { cwd: prepared.repo, env: cleanEnv(env), log: join(caseOut, 'check.log') });
+    const { stdout } = await command([...exhibit, ...args], { cwd: prepared.repo, env: withoutGit(env), log: join(caseOut, 'check.log') });
     // With the test cache, the check says how many runs of the test command it read and made.
     testRuns = lastJson(stdout)?.test_cache ?? null;
     for (const name of ['evidence.json', 'summary.md']) {
