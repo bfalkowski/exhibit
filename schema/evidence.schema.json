@@ -138,6 +138,12 @@
           "type": "boolean",
           "description": "true: each mutant that Stryker tests runs every test file that Stryker got, the ones that ran its code first, and not only those (spec 9.5). For tests that reach the code through a process that they start, such as a server. Absent or false: a mutant runs only the test files whose own process ran its code."
         },
+        "mutation_leave_out": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["ArithmeticOperator", "ArrayDeclaration", "ArrowFunction", "AssignmentOperator", "BlockStatement", "BooleanLiteral", "ConditionalExpression", "EqualityOperator", "LogicalOperator", "MethodExpression", "ObjectLiteral", "OptionalChaining", "Regex", "StringLiteral", "UnaryOperator", "UpdateOperator"] },
+          "description": "The kinds of mutant, by Stryker's mutator names, that Stryker does not test in JavaScript and TypeScript files, such as StringLiteral for a mutant that only changes a text (spec 9.5). They do not count in the catch rate."
+        },
         "mutation_setup": {
           "type": "string",
           "minLength": 1,

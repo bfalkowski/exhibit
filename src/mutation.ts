@@ -251,7 +251,9 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
   const coverageMinutes = coverageRunMinutes(budgetSeconds);
   // settings.mutation_every_test: each mutant runs every one of these test files (spec 9.5).
   const everyTest = settings.mutation_every_test === true;
-  const run = (log) => runStryker({ root, mutate, testFiles, budgetSeconds, seed, logFile: join(outDir, log), env, dryRunTimeoutMinutes: coverageMinutes, ...(sample ? { sample } : {}), ...(everyTest ? { everyTest } : {}) });
+  // settings.mutation_leave_out: the kinds of mutant that Stryker does not test (spec 9.5).
+  const leaveOut = settings.mutation_leave_out?.length > 0 ? settings.mutation_leave_out : null;
+  const run = (log) => runStryker({ root, mutate, testFiles, budgetSeconds, seed, logFile: join(outDir, log), env, dryRunTimeoutMinutes: coverageMinutes, ...(sample ? { sample } : {}), ...(everyTest ? { everyTest } : {}), ...(leaveOut ? { leaveOut } : {}) });
   const firstOutput = `${MUTATION_DIR}/output.log`;
   let outcome = await run('output.log');
   let output = firstOutput;
@@ -313,6 +315,7 @@ async function strykerRun({ root, settings, budgetSeconds, outDir, env, mutated,
     testSelection: reaching.length > 0 ? 'reach' : 'all',
     ...(picked.nearest_tests ? { nearestTests: picked } : {}),
     ...(everyTest ? { everyTest } : {}),
+    ...(leaveOut ? { leaveOut } : {}),
     output,
     ...firstRunDetails
   };
@@ -524,6 +527,7 @@ export function judge(runResult, min, marks = []) {
     test_selection: runResult.testSelection,
     ...(runResult.nearestTests ?? {}),
     ...(runResult.everyTest ? { every_test: true } : {}),
+    ...(runResult.leaveOut ? { left_out_kinds: runResult.leaveOut } : {}),
     output: runResult.output,
     ...(runResult.sample ? { sample: runResult.sample } : {}),
     ...(runResult.mutmut ? { mutmut: runResult.mutmut } : {}),
@@ -840,13 +844,15 @@ const TIMEOUT_FACTOR = 2.5;
 //
 // `concurrency` is how many test processes Stryker runs at once. It is half the cores unless a
 // caller sets it. A test that needs the test processes to start in Stryker's order sets it to 1.
+// `leaveOut` lists kinds of mutant, by Stryker's mutator names, that Stryker does not test
+// (settings.mutation_leave_out, spec 9.5). Such a mutant comes back with the status Ignored.
 // With `everyTest`, each mutant that Stryker tests runs every test file of `testFiles`, the ones
 // that ran its code first, and not only those (settings.mutation_every_test, spec 9.5). A mutant
 // whose code no test file ran in its own process is then tested too, and is no longer NoCoverage.
 // `dryRunTimeoutMinutes` is how long Stryker lets its coverage run take. Left out, it is Stryker's
 // default of 5 minutes. The collector sets it from the budget (coverageRunMinutes). A test that
 // needs that run to time out sets a few seconds.
-export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds, seed, logFile, env, concurrency = '50%', dryRunTimeoutMinutes, sample = null, everyTest = false }) {
+export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds, seed, logFile, env, concurrency = '50%', dryRunTimeoutMinutes, sample = null, everyTest = false, leaveOut = null }) {
   const dir = await mkdtemp(join(tmpdir(), 'exhibit-stryker-'));
   try {
     const resultsFile = join(dir, 'mutants.jsonl');
@@ -858,6 +864,8 @@ export async function runStrykerProcess({ root, mutate, testFiles, budgetSeconds
       testRunnerNodeArgs: BUN_FLAGS,
       coverageAnalysis: 'perTest',
       mutate,
+      // Stryker gives a mutant of these kinds the status Ignored and does not test it.
+      ...(leaveOut ? { mutator: { excludedMutations: leaveOut } } : {}),
       reporters: ['exhibit'],
       plugins: [BUN_RUNNER, REPORTER],
       tempDirName: '.stryker-tmp',
@@ -1030,6 +1038,7 @@ function describeCounts(details) {
   }
   if (details.nearest_tests) parts.push(` Stryker got the ${details.test_files.length} nearest of the ${details.test_files_reaching} test files that reach the changed files (settings.mutation_nearest_tests), so a mutant that only a test further away would kill counts as survived.`);
   if (details.every_test) parts.push(` Each mutant ran every one of the ${details.test_files.length} test files that Stryker got, the ones that ran its code first, until one failed (settings.mutation_every_test).`);
+  if (details.left_out_kinds) parts.push(` Mutants of the ${details.left_out_kinds.length === 1 ? 'kind' : 'kinds'} ${details.left_out_kinds.join(', ')} were not tested and do not count (settings.mutation_leave_out).`);
   if (details.complete === false) parts.push(` The budget of ${details.budget_seconds} seconds ran out, so this is a sample.`);
   if (details.sample?.not_tested > 0) parts.push(` ${describeSample(details.sample)}`);
   if (details.not_valid > 0) parts.push(` ${details.not_valid} mutants did not compile or broke the code at load, so they do not count.`);
