@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gapNames, outcome, parseCases, pointsAt, renderReport, score, selectCases } from '../src/bench.ts';
-import { BENCH_POLICY, prepareCase, storedCase } from '../src/bench-run.ts';
+import { BENCH_POLICY, prepareCase, runCase, storedCase } from '../src/bench-run.ts';
 import { bench } from '../scripts/bench.ts';
 import { ToolError } from '../src/tool-error.ts';
 import { dropGitEnv, gitEnv } from './fixtures/git-env.js';
@@ -224,6 +224,32 @@ test('every patch of the tiny cases applies on the tiny repo', async (t) => {
   const { cases } = parseCases(readFileSync(join(TINY, 'cases.yml'), 'utf8'));
   assert.ok(cases.some((item) => item.expect === 'clean') && cases.some((item) => item.expect === 'bug'));
   for (const item of cases) await prepareCase(item, { caseDir: TINY, dir: join(dir, 'cases', item.id), work: dir, env: gitEnv(join(dir, 'home')) });
+});
+
+test('Exhibit and the tests it runs read the git config of the home folder, and get no GIT_ variable of the bench', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'exhibit-bench-env-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const home = join(dir, 'home');
+  mkdirSync(home);
+  writeFileSync(join(home, '.gitconfig'), '[bench]\n\tprobe = from-home\n');
+  // In place of Exhibit: a script that writes, as the exhibit, what git and the env give it.
+  const fake = join(dir, 'fake-exhibit.js');
+  writeFileSync(fake, `
+    const { execFileSync } = require('node:child_process');
+    const { mkdirSync, writeFileSync } = require('node:fs');
+    const read = (key) => { try { return execFileSync('git', ['config', '--global', '--get', key], { encoding: 'utf8' }).trim(); } catch { return null; } };
+    mkdirSync('.exhibit', { recursive: true });
+    writeFileSync('.exhibit/evidence.json', JSON.stringify({ verdict: 'meets_policy', gaps: [], probe: read('bench.probe'), git_dir: process.env.GIT_DIR ?? null, config_global: process.env.GIT_CONFIG_GLOBAL ?? null }));
+  `);
+  const item = parseCases(readFileSync(join(TINY, 'cases.yml'), 'utf8')).cases.find((one) => one.id === 'clean-docs');
+  const out = join(dir, 'out');
+  // The bench itself may run with a GIT_DIR, as in a git hook. It must not reach Exhibit.
+  const env = { PATH: process.env.PATH, HOME: home, GIT_DIR: join(dir, 'no-such-repo') };
+  const line = await runCase(item, { caseDir: TINY, work: dir, out, exhibit: [process.execPath, fake], env });
+  assert.equal(line.verdict, 'meets_policy');
+  const seen = JSON.parse(readFileSync(join(out, 'clean-docs/evidence.json'), 'utf8'));
+  assert.deepEqual([seen.probe, seen.config_global], ['from-home', null]);
+  assert.equal(seen.git_dir, null);
 });
 
 test('a real run on the tiny repo passes a clean case, catches a bug and points at it', async (t) => {
