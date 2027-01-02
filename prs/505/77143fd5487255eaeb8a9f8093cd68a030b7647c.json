@@ -1,0 +1,143 @@
+{
+  "exhibit_version": "0.3.0",
+  "policy": {
+    "path": "evidence.yml",
+    "sha256": "868a273d189af44a3a41ca0c556f8ff9a34227b2a80d92f6913cf60558d39e8e"
+  },
+  "repo": "bfalkowski/exhibit",
+  "pr": 505,
+  "base": "877ae7889df647d8adf81f0932d2f63e55a4fcfd",
+  "head": "77143fd5487255eaeb8a9f8093cd68a030b7647c",
+  "classification": {
+    "kinds": [
+      "docs",
+      "source",
+      "tooling"
+    ],
+    "risk": "high",
+    "fix": true,
+    "fix_signal": "branch:fix/",
+    "feature": false,
+    "feature_signal": null,
+    "merge_without_reading": "never",
+    "used_default": false,
+    "policy_changed": false,
+    "changed_lines": 45,
+    "size_tiers": [],
+    "person_paths": [],
+    "signals_from": "pr"
+  },
+  "requirements": [
+    {
+      "type": "probe",
+      "params": {
+        "name": "links",
+        "run": "bun scripts/check-links.ts README.md CLAUDE.md docs examples"
+      },
+      "kinds": [
+        "docs"
+      ],
+      "status": "met",
+      "details": {
+        "exit_code": 0,
+        "timed_out": false,
+        "timeout_seconds": 600,
+        "output": ".exhibit/probes/links/output.log",
+        "artifacts": [],
+        "missing_artifacts": []
+      },
+      "author": "builder",
+      "duration_ms": 39
+    },
+    {
+      "type": "tests-before-after",
+      "params": {},
+      "kinds": [
+        "source",
+        "tooling"
+      ],
+      "status": "met",
+      "details": {
+        "base": {
+          "passed": 1114,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "head": {
+          "passed": 1115,
+          "failed": 0,
+          "skipped": 3,
+          "flaky": 0
+        },
+        "failed_on_head": [],
+        "failed_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 241996
+    },
+    {
+      "type": "failing-before",
+      "params": {
+        "when": [
+          "fix"
+        ]
+      },
+      "kinds": [
+        "source"
+      ],
+      "status": "met",
+      "details": {
+        "test_files": [
+          "test/bench.test.ts"
+        ],
+        "tests": [
+          {
+            "name": "test/bench.test.ts > Exhibit and the tests it runs read the git config of the home folder, and get no GIT_ variable of the bench",
+            "on_base": "failed"
+          }
+        ],
+        "passed_on_base": [
+          "test/bench.test.ts > --prepare builds the commits of a case and runs no check",
+          "test/bench.test.ts > --stored scores the stored exhibits of the Building58 night, and refuses a file with none",
+          "test/bench.test.ts > a case can name a stored exhibit, and storedCase scores it with no run",
+          "test/bench.test.ts > a real run on the tiny repo passes a clean case, catches a bug and points at it",
+          "test/bench.test.ts > a second run of the bench reads every test run from the test cache, and gives the same results",
+          "test/bench.test.ts > every patch of the tiny cases applies on the tiny repo",
+          "test/bench.test.ts > gapNames gives each gap as a short name",
+          "test/bench.test.ts > outcome: a bug case is caught by needs_person and by inconclusive, and missed by meets_policy",
+          "test/bench.test.ts > outcome: a clean case passes only with meets_policy",
+          "test/bench.test.ts > parseCases lets a case have a repo and a policy of its own",
+          "test/bench.test.ts > parseCases reads a case file and fills in the repo and the policy of the file",
+          "test/bench.test.ts > parseCases refuses a bad case file and names each problem",
+          "test/bench.test.ts > pointsAt is true only when one requirement that is not met holds every text",
+          "test/bench.test.ts > prepareCase puts the policy in both commits, so the change is the patch alone",
+          "test/bench.test.ts > prepareCase refuses a patch that does not apply, and a patch that is not there",
+          "test/bench.test.ts > prepareCase with a head takes the merge base, and never writes to the repo it clones",
+          "test/bench.test.ts > renderReport has one line for each case and the two rates",
+          "test/bench.test.ts > score gives no rate for a run with no case of a kind",
+          "test/bench.test.ts > score gives the catch rate and the false alarm rate, and an error counts against both",
+          "test/bench.test.ts > selectCases picks by id, by tag and by an id with a star, and keeps the order of the file",
+          "test/bench.test.ts > the Building58 case file is valid: 7 clean PRs with a stored exhibit, and 12 cases with a bug",
+          "test/bench.test.ts > the bench refuses a case name that is not in the file, and a bad --jobs"
+        ],
+        "did_not_load_on_base": []
+      },
+      "author": "builder",
+      "duration_ms": 241084
+    }
+  ],
+  "verdict": "meets_policy",
+  "gaps": [],
+  "skip": null,
+  "checks_by_author": {
+    "builder": 3,
+    "hidden": 0
+  },
+  "flaky_tests": [],
+  "environment": {
+    "bun": "1.4.x",
+    "os": "linux"
+  },
+  "created_at": "2027-01-02T00:20:44.170Z"
+}
